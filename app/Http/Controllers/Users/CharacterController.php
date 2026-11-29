@@ -2,14 +2,14 @@
 
 namespace App\Http\Controllers\Users;
 
+use App\Facades\Settings;
 use App\Http\Controllers\Controller;
 use App\Models\Character\Character;
 use App\Models\Character\CharacterTransfer;
 use App\Models\User\User;
 use App\Services\CharacterManager;
-use Auth;
 use Illuminate\Http\Request;
-use Settings;
+use Illuminate\Support\Facades\Auth;
 
 class CharacterController extends Controller {
     /*
@@ -114,7 +114,7 @@ class CharacterController extends Controller {
 
         $action = $request->get('action');
 
-        if ($action == 'Cancel' && $service->cancelTransfer(['transfer_id' => $id], Auth::user())) {
+        if ($action == 'cancel' && $service->cancelTransfer(['transfer_id' => $id], Auth::user())) {
             flash('Transfer cancelled.')->success();
         } elseif ($service->processTransfer($request->only(['action']) + ['transfer_id' => $id], Auth::user())) {
             if (strtolower($action) == 'approve') {

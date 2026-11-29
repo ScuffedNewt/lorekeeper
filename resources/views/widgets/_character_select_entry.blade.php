@@ -1,3 +1,13 @@
+@php
+    $characters = \App\Models\Character\Character::visible(Auth::user() ?? null)
+        ->myo(0)
+        ->orderBy('slug', 'DESC')
+        ->get()
+        ->pluck('fullName', 'slug')
+        ->toArray();
+    $tables = \App\Models\Loot\LootTable::orderBy('name')->pluck('name', 'id');
+@endphp
+
 <div class="submission-character mb-3 card">
     <div class="card-body">
         <div class="text-right"><a href="#" class="remove-character text-muted"><i class="fas fa-times"></i></a></div>
@@ -6,16 +16,23 @@
                 <div class="d-flex text-center align-items-center">
                     <div class="character-image-blank hide">Enter character code.</div>
                     <div class="character-image-loaded">
-                        @include('home._character', ['character' => $character->character])
+                        @include('home._character', ['character' => $character->character ? $character->character : $character])
                     </div>
                 </div>
             </div>
             <div class="col-md-10">
-                <a href="#" class="float-right fas fa-close"></a>
                 <div class="form-group">
                     {!! Form::label('slug[]', 'Character Code') !!}
-                    {!! Form::text('slug[]', $character->character->slug, ['class' => 'form-control character-code']) !!}
+                    {!! Form::select('slug[]', $characters, $character->character ? $character->character->slug : $character->slug, ['class' => 'form-control character-code', 'placeholder' => 'Select Character']) !!}
                 </div>
+                @if (isset($submission) && (isset($isClaim) && !$isClaim))
+                    <div class="character-prompt-count">
+                        @include('widgets._character_prompt_count', [
+                            'character' => $character->character ? $character->character : $character,
+                            'prompt' => $submission->prompt ?? null,
+                        ])
+                    </div>
+                @endif
                 <div class="character-rewards">
                     <h4>Character Rewards</h4>
                     <table class="table table-sm">
@@ -31,7 +48,7 @@
                             </tr>
                         </thead>
                         <tbody class="character-rewards">
-                            @foreach ($character->rewards as $reward)
+                            @foreach ($character->rewards ?? [] as $reward)
                                 <tr class="character-reward-row">
                                     @if ($expanded_rewards)
                                         <td>
@@ -46,7 +63,7 @@
                                                 'placeholder' => 'Select Currency',
                                             ]) !!}</div>
                                             <div class="character-items  {{ $reward->rewardable_type == 'Item' ? 'show' : 'hide' }}">{!! Form::select('character_rewardable_id[' . $character->character_id . '][]', $items, $reward->rewardable_type == 'Item' ? $reward->rewardable_id : null, ['class' => 'form-control character-item-id', 'placeholder' => 'Select Item']) !!}</div>
-                                            <div class="character-tables {{ $reward->rewardable_type == 'Loot Table' ? 'show' : 'hide' }}">{!! Form::select('character_rewardable_id[' . $character->character_id . '][]', $tables, $reward->rewardable_type == 'Loot Table' ? $reward->rewardable_id : null, [
+                                            <div class="character-tables {{ $reward->rewardable_type == 'LootTable' ? 'show' : 'hide' }}">{!! Form::select('character_rewardable_id[' . $character->character_id . '][]', $tables, $reward->rewardable_type == 'LootTable' ? $reward->rewardable_id : null, [
                                                 'class' => 'form-control character-table-id',
                                                 'placeholder' => 'Select Loot Table',
                                             ]) !!}</div>
@@ -61,7 +78,7 @@
                                         </td>
                                     @endif
                                     <td class="d-flex align-items-center">
-                                        {!! Form::text('character_rewardable_quantity[' . $character->character_id . '][]', $reward->quantity, ['class' => 'form-control mr-2 character-rewardable-quantity']) !!}
+                                        {!! Form::number('character_rewardable_quantity[' . $character->character_id . '][]', $reward->quantity, ['class' => 'form-control mr-2 character-rewardable-quantity']) !!}
                                         <a href="#" class="remove-reward d-block"><i class="fas fa-times text-muted"></i></a>
                                     </td>
                                 </tr>

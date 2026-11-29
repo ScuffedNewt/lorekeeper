@@ -3,6 +3,7 @@
 namespace App\Models\Loot;
 
 use App\Models\Model;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 
 class Loot extends Model {
     /**
@@ -21,14 +22,24 @@ class Loot extends Model {
      * @var string
      */
     protected $table = 'loots';
+
+    /**
+     * The attributes that should be cast to native types.
+     *
+     * @var array
+     */
+    protected $casts = [
+        'data' => 'array',
+    ];
+
     /**
      * Validation rules for creation.
      *
      * @var array
      */
     public static $createRules = [
-        'rewardable_type' => 'required',
-        'rewardable_id'   => 'required',
+        'rewardable_type' => 'nullable',
+        'rewardable_id'   => 'nullable',
         'quantity'        => 'required|integer|min:1',
         'weight'          => 'required|integer|min:1',
     ];
@@ -39,8 +50,8 @@ class Loot extends Model {
      * @var array
      */
     public static $updateRules = [
-        'rewardable_type' => 'required',
-        'rewardable_id'   => 'required',
+        'rewardable_type' => 'nullable',
+        'rewardable_id'   => 'nullable',
         'quantity'        => 'required|integer|min:1',
         'weight'          => 'required|integer|min:1',
     ];
@@ -55,25 +66,8 @@ class Loot extends Model {
      * Get the reward attached to the loot entry.
      */
     public function reward() {
-        switch ($this->rewardable_type) {
-            case 'Item':
-                return $this->belongsTo('App\Models\Item\Item', 'rewardable_id');
-            case 'ItemRarity':
-                return $this->belongsTo('App\Models\Item\Item', 'rewardable_id');
-            case 'Currency':
-                return $this->belongsTo('App\Models\Currency\Currency', 'rewardable_id');
-            case 'LootTable':
-                return $this->belongsTo('App\Models\Loot\LootTable', 'rewardable_id');
-            case 'ItemCategory':
-                return $this->belongsTo('App\Models\Item\ItemCategory', 'rewardable_id');
-            case 'ItemCategoryRarity':
-                return $this->belongsTo('App\Models\Item\ItemCategory', 'rewardable_id');
-            case 'None':
-                // Laravel requires a relationship instance to be returned (cannot return null), so returning one that doesn't exist here.
-                return $this->belongsTo('App\Models\Loot\Loot', 'rewardable_id', 'loot_table_id')->whereNull('loot_table_id');
-        }
-
-        return null;
+        return $this->morphTo('reward', 'rewardable_type', 'rewardable_id');
+        // 'None' is implicitly handled by morphTo.
     }
 
     /**********************************************************************************************
@@ -83,15 +77,13 @@ class Loot extends Model {
     **********************************************************************************************/
 
     /**
-     * Get the data attribute as an associative array.
-     *
-     * @return array
+     * Override the rewardable type value
+     * we get None for site functions, but null for database relationship.
      */
-    public function getDataAttribute() {
-        if (!$this->attributes['data']) {
-            return null;
-        }
-
-        return json_decode($this->attributes['data'], true);
+    protected function rewardableType(): Attribute {
+        return Attribute::make(
+            get: fn (?string $value) => $value ? $value : 'None',
+            set: fn (?string $value) => $value,
+        );
     }
 }

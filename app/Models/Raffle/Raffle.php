@@ -3,15 +3,20 @@
 namespace App\Models\Raffle;
 
 use App\Models\Model;
+use App\Traits\Limitable;
+use App\Traits\Rewardable;
 
 class Raffle extends Model {
+    use Limitable, Rewardable;
+
     /**
      * The attributes that are mass assignable.
      *
      * @var array
      */
     protected $fillable = [
-        'name', 'is_active', 'winner_count', 'group_id', 'order', 'ticket_cap',
+        'name', 'is_active', 'winner_count', 'group_id', 'order', 'allow_entry', 'is_fto', 'unordered', 'end_at', 'roll_on_end', 'ticket_cap',
+        'description', 'parsed_description',
     ];
 
     /**
@@ -20,12 +25,16 @@ class Raffle extends Model {
      * @var string
      */
     protected $table = 'raffles';
+
     /**
-     * Dates on the model to convert to Carbon instances.
+     * The attributes that should be cast to native types.
      *
      * @var array
      */
-    public $dates = ['rolled_at'];
+    protected $casts = [
+        'rolled_at' => 'datetime',
+        'end_at'    => 'datetime',
+    ];
 
     /**
      * Accessors to append to the model.
@@ -51,14 +60,21 @@ class Raffle extends Model {
      * Get the raffle tickets attached to this raffle.
      */
     public function tickets() {
-        return $this->hasMany('App\Models\Raffle\RaffleTicket');
+        return $this->hasMany(RaffleTicket::class);
     }
 
     /**
      * Get the group that this raffle belongs to.
      */
     public function group() {
-        return $this->belongsTo('App\Models\Raffle\RaffleGroup', 'group_id');
+        return $this->belongsTo(RaffleGroup::class, 'group_id');
+    }
+
+    /**
+     * Gets the logs associated with this raffle.
+     */
+    public function logs() {
+        return $this->hasMany(RaffleLog::class);
     }
 
     /**********************************************************************************************

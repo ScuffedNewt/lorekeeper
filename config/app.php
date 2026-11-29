@@ -174,11 +174,12 @@ return [
         // App\Providers\BroadcastServiceProvider::class,
         App\Providers\EventServiceProvider::class,
         App\Providers\RouteServiceProvider::class,
-        Collective\Html\HtmlServiceProvider::class,
+        App\Providers\FormsProvider::class,
         App\Providers\SettingsProvider::class,
         App\Providers\NotificationsProvider::class,
         App\Providers\CommentProvider::class,
         Intervention\Image\ImageServiceProvider::class,
+        App\Providers\FortifyServiceProvider::class,
 
     ],
 
@@ -230,8 +231,7 @@ return [
         'URL'           => Illuminate\Support\Facades\URL::class,
         'Validator'     => Illuminate\Support\Facades\Validator::class,
         'View'          => Illuminate\Support\Facades\View::class,
-        'Form'          => Collective\Html\FormFacade::class,
-        'Html'          => Collective\Html\HtmlFacade::class,
+        'Form'          => App\Facades\Forms::class,
         'Settings'      => App\Facades\Settings::class,
         'Notifications' => App\Facades\Notifications::class,
         'Image'         => Intervention\Image\Facades\Image::class,

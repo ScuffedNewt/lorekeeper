@@ -22,6 +22,19 @@ function set_active($path, $class = 'active') {
 }
 
 /**
+ * Get the day name for a given day number.
+ *
+ * @param int $day
+ *
+ * @return string
+ */
+function get_day_name($day) {
+    $days = [0 => 'Sunday', 1 => 'Monday', 2 => 'Tuesday', 3 => 'Wednesday', 4 => 'Thursday', 5 => 'Friday', 6 => 'Saturday'];
+
+    return $days[$day] ?? 'Unknown';
+}
+
+/**
  * Adds a help icon with a tooltip.
  *
  * @param string $text
@@ -72,8 +85,8 @@ function breadcrumbs($links) {
 /**
  * Formats the timestamp to a standard format.
  *
- * @param \Illuminate\Support\Carbon\Carbon $timestamp
- * @param mixed                             $showTime
+ * @param Illuminate\Support\Carbon\Carbon $timestamp
+ * @param mixed                            $showTime
  *
  * @return string
  */
@@ -117,7 +130,6 @@ function parse($text, &$pings = null) {
     $config->set('Attr.EnableID', true);
     $config->set('HTML.DefinitionID', 'include');
     $config->set('HTML.DefinitionRev', 2);
-    $config->set('Cache.DefinitionImpl', null); // TODO: remove this later!
     if ($def = $config->maybeGetRawHTMLDefinition()) {
         $def->addElement('include', 'Block', 'Empty', 'Common', ['file*' => 'URI', 'height' => 'Text', 'width' => 'Text']);
         $def->addAttribute('a', 'data-toggle', 'Enum#collapse,tab');
@@ -160,7 +172,7 @@ function parseUsers($text, &$users) {
     if ($count) {
         $matches = array_unique($matches[1]);
         foreach ($matches as $match) {
-            $user = \App\Models\User\User::where('name', $match)->first();
+            $user = App\Models\User\User::where('name', $match)->first();
             if ($user) {
                 $users[] = $user;
                 $text = preg_replace('/\B@'.$match.'/', $user->displayName, $text);
@@ -187,10 +199,10 @@ function parseUsersAndAvatars($text, &$users) {
     if ($count) {
         $matches = array_unique($matches[1]);
         foreach ($matches as $match) {
-            $user = \App\Models\User\User::where('name', $match)->first();
+            $user = App\Models\User\User::where('name', $match)->first();
             if ($user) {
                 $users[] = $user;
-                $text = preg_replace('/\B%'.$match.'/', '<a href="'.$user->url.'"><img src="/images/avatars/'.$user->avatar.'" style="width:70px; height:70px; border-radius:50%; " alt="'.$user->name.'\'s Avatar"></a>'.$user->displayName, $text);
+                $text = preg_replace('/\B%'.$match.'/', '<a href="'.$user->url.'"><img src="'.$user->avatarUrl.'" style="width:70px; height:70px; border-radius:50%; " alt="'.$user->name.'\'s Avatar"></a>'.$user->displayName, $text);
             }
         }
     }
@@ -214,7 +226,7 @@ function parseUserIDs($text, &$users) {
     if ($count) {
         $matches = array_unique($matches[1]);
         foreach ($matches as $match) {
-            $user = \App\Models\User\User::where('id', $match)->first();
+            $user = App\Models\User\User::where('id', $match)->first();
             if ($user) {
                 $users[] = $user;
                 $text = preg_replace('/\[user='.$match.'\]/', $user->displayName, $text);
@@ -241,10 +253,10 @@ function parseUserIDsForAvatars($text, &$users) {
     if ($count) {
         $matches = array_unique($matches[1]);
         foreach ($matches as $match) {
-            $user = \App\Models\User\User::where('id', $match)->first();
+            $user = App\Models\User\User::where('id', $match)->first();
             if ($user) {
                 $users[] = $user;
-                $text = preg_replace('/\[userav='.$match.'\]/', '<a href="'.$user->url.'"><img src="/images/avatars/'.$user->avatar.'" style="width:70px; height:70px; border-radius:50%; " alt="'.$user->name.'\'s Avatar"></a>', $text);
+                $text = preg_replace('/\[userav='.$match.'\]/', '<a href="'.$user->url.'"><img src="'.$user->avatarUrl.'" style="width:70px; height:70px; border-radius:50%; " alt="'.$user->name.'\'s Avatar"></a>', $text);
             }
         }
     }
@@ -268,7 +280,7 @@ function parseCharacters($text, &$characters) {
     if ($count) {
         $matches = array_unique($matches[1]);
         foreach ($matches as $match) {
-            $character = \App\Models\Character\Character::where('slug', $match)->first();
+            $character = App\Models\Character\Character::where('slug', $match)->first();
             if ($character) {
                 $characters[] = $character;
                 $text = preg_replace('/\[character='.$match.'\]/', $character->displayName, $text);
@@ -295,7 +307,7 @@ function parseCharacterThumbs($text, &$characters) {
     if ($count) {
         $matches = array_unique($matches[1]);
         foreach ($matches as $match) {
-            $character = \App\Models\Character\Character::where('slug', $match)->first();
+            $character = App\Models\Character\Character::where('slug', $match)->first();
             if ($character) {
                 $characters[] = $character;
                 $text = preg_replace('/\[charthumb='.$match.'\]/', '<a href="'.$character->url.'"><img class="img-thumbnail" alt="Thumbnail of '.$character->fullName.'" data-toggle="tooltip" title="'.$character->fullName.'" src="'.$character->image->thumbnailUrl.'"></a>', $text);
@@ -322,7 +334,7 @@ function parseGalleryThumbs($text, &$submissions) {
     if ($count) {
         $matches = array_unique($matches[1]);
         foreach ($matches as $match) {
-            $submission = \App\Models\Gallery\GallerySubmission::where('id', $match)->first();
+            $submission = App\Models\Gallery\GallerySubmission::where('id', $match)->first();
             if ($submission) {
                 $submissions[] = $submission;
                 $text = preg_replace('/\[thumb='.$match.'\]/', '<a href="'.$submission->url.'" data-toggle="tooltip" title="'.$submission->displayTitle.' by '.nl2br(htmlentities($submission->creditsPlain)).(isset($submission->content_warning) ? '<br/><strong>Content Warning:</strong> '.nl2br(htmlentities($submission->content_warning)) : '').'">'.view('widgets._gallery_thumb', ['submission' => $submission]).'</a>', $text);
@@ -357,14 +369,14 @@ function randomString($characters) {
  * @param string $url
  * @param bool   $failOnError
  *
- * @return \App\Models\User\User|string
+ * @return App\Models\User\User|string
  */
 function checkAlias($url, $failOnError = true) {
     if ($url) {
         $recipient = null;
         $matches = [];
         // Check to see if url is 1. from a site used for auth
-        foreach (Config::get('lorekeeper.sites') as $key=> $site) {
+        foreach (config('lorekeeper.sites') as $key=> $site) {
             if (isset($site['auth']) && $site['auth']) {
                 preg_match_all($site['regex'], $url, $matches, PREG_SET_ORDER, 0);
                 if ($matches != []) {
@@ -374,7 +386,7 @@ function checkAlias($url, $failOnError = true) {
             }
         }
         if ((!isset($matches[0]) || $matches[0] == []) && $failOnError) {
-            throw new \Exception('This URL is from an invalid site. Please provide a URL for a user profile from a site used for authentication.');
+            throw new Exception('This URL is from an invalid site. Please provide a URL for a user profile from a site used for authentication.');
         }
 
         // and 2. if it contains an alias associated with a user on-site.
@@ -406,20 +418,25 @@ function checkAlias($url, $failOnError = true) {
 function prettyProfileLink($url) {
     $matches = [];
     // Check different sites and return site if a match is made, plus username (retreived from the URL)
-    foreach (Config::get('lorekeeper.sites') as $siteName=> $siteInfo) {
+    foreach (config('lorekeeper.sites') as $siteName => $siteInfo) {
         if (preg_match_all($siteInfo['regex'], $url, $matches)) {
             $site = $siteName;
-            $name = $matches[1][0];
+            if ($siteName == 'twitter') {
+                $name = $matches[2][0];
+            } else {
+                $name = $matches[1][0];
+            }
             $link = $matches[0][0];
+            $icon = $siteInfo['icon'] ?? 'fas fa-globe';
             break;
         }
     }
 
     // Return formatted link if possible; failing that, an unformatted link
     if (isset($name) && isset($site) && isset($link)) {
-        return '<a href="https://'.$link.'">'.$name.'@'.(Config::get('lorekeeper.sites.'.$site.'.display_name') != null ? Config::get('lorekeeper.sites.'.$site.'.display_name') : $site).'</a>';
+        return '<a href="https://'.$link.'"><i class="'.$icon.' mr-1" style="opacity: 50%;"></i>'.$name.'@'.(config('lorekeeper.sites.'.$site.'.display_name') != null ? config('lorekeeper.sites.'.$site.'.display_name') : $site).'</a>';
     } else {
-        return '<a href="'.$url.'">'.$url.'</a>';
+        return '<a href="'.$url.'"><i class="fas fa-globe mr-1" style="opacity: 50%;"></i>'.$url.'</a>';
     }
 }
 
@@ -433,7 +450,7 @@ function prettyProfileLink($url) {
 function prettyProfileName($url) {
     $matches = [];
     // Check different sites and return site if a match is made, plus username (retreived from the URL)
-    foreach (Config::get('lorekeeper.sites') as $siteName=> $siteInfo) {
+    foreach (config('lorekeeper.sites') as $siteName=> $siteInfo) {
         if (preg_match_all($siteInfo['regex'], $url, $matches)) {
             $site = $siteName;
             $name = $matches[1][0];
@@ -443,8 +460,174 @@ function prettyProfileName($url) {
 
     // Return formatted name if possible; failing that, an unformatted url
     if (isset($name) && isset($site)) {
-        return $name.'@'.(Config::get('lorekeeper.sites.'.$site.'.display_name') != null ? Config::get('lorekeeper.sites.'.$site.'.display_name') : $site);
+        return $name.'@'.(config('lorekeeper.sites.'.$site.'.display_name') != null ? config('lorekeeper.sites.'.$site.'.display_name') : $site);
     } else {
         return $url;
     }
+}
+
+/**
+ * Checks the site setting and returns the appropriate FontAwesome version.
+ *
+ * @return string
+ */
+function faVersion() {
+    $setting = config('lorekeeper.settings.fa_version');
+    $directory = 'css';
+
+    switch ($setting) {
+        case 0:
+            $version = 'allv5';
+            break;
+        case 1:
+            $version = 'allv6';
+            break;
+        case 2:
+            $version = 'allvmix';
+            break;
+    }
+
+    return asset($directory.'/'.$version.'.min.css');
+}
+
+/**
+ * Returns the given objects limits, if any.
+ *
+ * @param mixed $object
+ *
+ * @return mixed
+ */
+function getLimits($object) {
+    if (in_array(App\Traits\Limitable::class, class_uses_recursive(get_class($object)))) {
+        return $object->limits;
+    } else {
+        return null;
+    }
+}
+
+/**
+ * checks if a certain object has any limits.
+ *
+ * @param mixed $object
+ *
+ * @return bool
+ */
+function hasLimits($object) {
+    if (in_array(App\Traits\Limitable::class, class_uses_recursive(get_class($object)))) {
+        return $object->hasLimits;
+    } else {
+        return false;
+    }
+}
+
+/**
+ * Checks if a user has a limit unlocked.
+ *
+ * @param mixed $object
+ * @param mixed $user
+ */
+function hasUnlockedLimits($user, $object) {
+    if (!hasLimits($object)) {
+        return true;
+    }
+
+    return $user->unlockedLimits
+        ->where('object_model', get_class($object))
+        ->where('object_id', $object->id)
+        ->count();
+}
+
+/**
+ * Returns the given objects rewards, if any.
+ *
+ * @param mixed $object
+ * @param mixed $query
+ *
+ * @return bool
+ */
+function getRewards($object, $query = false) {
+    if (in_array(App\Traits\Rewardable::class, class_uses_recursive(get_class($object)))) {
+        if ($query) {
+            return $object->rewards();
+        }
+
+        return $object->rewards;
+    } else {
+        return null;
+    }
+}
+
+/**
+ * checks if a certain object has any rewards.
+ *
+ * @param mixed $object
+ */
+function hasRewards($object) {
+    if (in_array(App\Traits\Rewardable::class, class_uses_recursive(get_class($object)))) {
+        return $object->hasRewards;
+    } else {
+        return false;
+    }
+}
+
+/**
+ * Gets the valid limit types, based on the config file.
+ *
+ * @return array
+ */
+function getLimitTypes() {
+    return array_map(function ($limit) {
+        return $limit['name'];
+    }, config('lorekeeper.limits.limit_types'));
+}
+
+/**
+ * Gets the reward data needed for limit selection blade.
+ *
+ * Builds an array structured to match keys with the above getLimitTypes.
+ * For example:
+ * [ 'item' => $items, 'currency' => $currencies]
+ *
+ * @return array
+ */
+function getLimitData() {
+    // We call getLimitTypes here, rather than as a parameter, to prevent accidentally getting mismatched arrays.
+    $limitTypes = getLimitTypes();
+
+    $limitData = [];
+
+    // Iterate through each valid key in $rewardTypes and get the data associated with it
+    // If character-specific limit handling is added in the future, this will need editing
+    foreach ($limitTypes as $limitKey => $limitType) {
+        $query = null;
+
+        switch ($limitKey) {
+            case 'item':
+                $query = App\Models\Item\Item::orderBy('name');
+                break;
+            case 'currency':
+                $query = App\Models\Currency\Currency::where('is_user_owned', 1)->orderBy('name');
+                break;
+            case 'prompt':
+                $query = App\Models\Prompt\Prompt::orderBy('name');
+                break;
+            case 'dynamic':
+                $query = App\Models\Limit\DynamicLimit::orderBy('name')->orderBy('name');
+                break;
+                // Add the query builder for your other limits here, set with the matching key in config('lorekeeper.limits.limit_types')
+                // If your limit type does not have a model, you may need to add special handling here.
+                //
+                // case 'Example':
+                //  $query = \App\Models\Example::orderby('name');
+                //  break;
+        }
+
+        // If your asset type does not have a model with an id and name value, then you may need to add special handling here.
+        $data = $query->pluck('name', 'id')->toArray();
+
+        // Finally, add the data to the array.
+        $limitData[$limitKey] = $data;
+    }
+
+    return $limitData;
 }

@@ -28,8 +28,6 @@ class RouteServiceProvider extends ServiceProvider {
      * Define the routes for the application.
      */
     public function map() {
-        $this->mapApiRoutes();
-
         $this->mapWebRoutes();
 
         //
@@ -47,14 +45,9 @@ class RouteServiceProvider extends ServiceProvider {
     }
 
     /**
-     * Define the "api" routes for the application.
+     * The path to the "home" route for your application.
      *
-     * These routes are typically stateless.
+     * @var string
      */
-    protected function mapApiRoutes() {
-        Route::prefix('api')
-            ->middleware('api')
-            ->namespace($this->namespace)
-            ->group(base_path('routes/api.php'));
-    }
+    public const HOME = '/';
 }
