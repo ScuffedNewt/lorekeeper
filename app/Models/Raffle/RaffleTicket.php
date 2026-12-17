@@ -3,9 +3,9 @@
 namespace App\Models\Raffle;
 
 use App\Models\Model;
+use App\Models\User\User;
 
-class RaffleTicket extends Model
-{
+class RaffleTicket extends Model {
     /**
      * The attributes that are mass assignable.
      *
@@ -23,11 +23,14 @@ class RaffleTicket extends Model
     protected $table = 'raffle_tickets';
 
     /**
-     * Dates on the model to convert to Carbon instances.
+     * The attributes that should be cast to native types.
      *
      * @var array
      */
-    protected $dates = ['created_at'];
+    protected $casts = [
+        'created_at' => 'datetime',
+    ];
+
     /**
      * Validation rules for creation.
      *
@@ -48,17 +51,15 @@ class RaffleTicket extends Model
     /**
      * Get the raffle this ticket is for.
      */
-    public function raffle()
-    {
-        return $this->belongsTo('App\Models\Raffle\Raffle');
+    public function raffle() {
+        return $this->belongsTo(Raffle::class);
     }
 
     /**
      * Get the user who owns the raffle ticket.
      */
-    public function user()
-    {
-        return $this->belongsTo('App\Models\User\User');
+    public function user() {
+        return $this->belongsTo(User::class);
     }
 
     /**********************************************************************************************
@@ -74,8 +75,7 @@ class RaffleTicket extends Model
      *
      * @return \Illuminate\Database\Eloquent\Builder
      */
-    public function scopeWinners($query)
-    {
+    public function scopeWinners($query) {
         $query->whereNotNull('position')->orderBy('position');
     }
 
@@ -91,12 +91,22 @@ class RaffleTicket extends Model
      *
      * @return string
      */
-    public function getDisplayHolderNameAttribute()
-    {
+    public function getDisplayHolderNameAttribute() {
         if ($this->user_id) {
             return $this->user->displayName;
         }
 
         return $this->alias.' (Off-site user)';
+    }
+
+    /**
+     * Returns the identifier of the ticket.
+     */
+    public function getIdentifierAttribute() {
+        if ($this->user_id) {
+            return $this->user->id;
+        }
+
+        return $this->alias;
     }
 }

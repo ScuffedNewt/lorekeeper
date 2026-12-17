@@ -5,11 +5,10 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Report\Report;
 use App\Services\ReportManager;
-use Auth;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
-class ReportController extends Controller
-{
+class ReportController extends Controller {
     /**
      * Shows the report index page.
      *
@@ -17,12 +16,27 @@ class ReportController extends Controller
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function getReportIndex(Request $request, $status = null)
-    {
+    public function getReportIndex(Request $request, $status = null) {
         if ($status == 'assigned-to-me') {
             $reports = Report::assignedToMe(Auth::user());
         } else {
             $reports = Report::where('status', $status ? ucfirst($status) : 'Pending');
+        }
+        $data = $request->only(['sort']);
+        if (isset($data['sort'])) {
+            switch ($data['sort']) {
+                case 'newest':
+                    $reports->sortNewest();
+                    break;
+                case 'oldest':
+                    $reports->sortNewest(true);
+                    break;
+                case 'bug':
+                    $reports->whereNotNull('error_type');
+                    break;
+            }
+        } else {
+            $reports->sortNewest(true);
         }
 
         return view('admin.reports.index', [
@@ -37,8 +51,7 @@ class ReportController extends Controller
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function getReport($id)
-    {
+    public function getReport($id) {
         $report = Report::where('id', $id)->first();
         if (!$report) {
             abort(404);
@@ -58,8 +71,7 @@ class ReportController extends Controller
      *
      * @return \Illuminate\Http\RedirectResponse
      */
-    public function postReport(Request $request, ReportManager $service, $id, $action)
-    {
+    public function postReport(Request $request, ReportManager $service, $id, $action) {
         $data = $request->only(['staff_comments']);
         if ($action == 'assign' && $service->assignReport($request->only(['staff_comments']) + ['id' => $id], Auth::user())) {
             flash('Report assigned successfully.')->success();

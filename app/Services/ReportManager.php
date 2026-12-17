@@ -2,14 +2,13 @@
 
 namespace App\Services;
 
+use App\Facades\Notifications;
+use App\Facades\Settings;
 use App\Models\Prompt\Prompt;
 use App\Models\Report\Report;
-use DB;
-use Notifications;
-use Settings;
+use Illuminate\Support\Facades\DB;
 
-class ReportManager extends Service
-{
+class ReportManager extends Service {
     /*
     |--------------------------------------------------------------------------
     | Report Manager
@@ -28,8 +27,7 @@ class ReportManager extends Service
      *
      * @return mixed
      */
-    public function createReport($data, $user, $isClaim = false)
-    {
+    public function createReport($data, $user, $isClaim = false) {
         DB::beginTransaction();
 
         try {
@@ -42,7 +40,7 @@ class ReportManager extends Service
             if (!isset($data['is_br'])) {
                 $data['is_br'] = 0;
             }
-            //dd($data['error']);
+            // dd($data['error']);
 
             $report = Report::create([
                 'user_id'    => $user->id,
@@ -51,7 +49,7 @@ class ReportManager extends Service
                 'comments'   => $data['comments'],
                 'error_type' => $data['error'],
                 'is_br'      => $data['is_br'],
-                ]);
+            ]);
 
             return $this->commitReturn($report);
         } catch (\Exception $e) {
@@ -69,8 +67,7 @@ class ReportManager extends Service
      *
      * @return mixed
      */
-    public function assignReport($data, $user)
-    {
+    public function assignReport($data, $user) {
         DB::beginTransaction();
 
         try {
@@ -110,8 +107,7 @@ class ReportManager extends Service
      *
      * @return mixed
      */
-    public function closeReport($data, $user)
-    {
+    public function closeReport($data, $user) {
         DB::beginTransaction();
 
         try {

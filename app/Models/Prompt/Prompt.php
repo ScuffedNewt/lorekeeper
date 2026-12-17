@@ -2,11 +2,16 @@
 
 namespace App\Models\Prompt;
 
+use App\Facades\Settings;
 use App\Models\Model;
+use App\Models\Submission\Submission;
+use App\Traits\Limitable;
+use App\Traits\Rewardable;
 use Carbon\Carbon;
 
-class Prompt extends Model
-{
+class Prompt extends Model {
+    use Limitable, Rewardable;
+
     /**
      * The attributes that are mass assignable.
      *
@@ -14,8 +19,9 @@ class Prompt extends Model
      */
     protected $fillable = [
         'prompt_category_id', 'name', 'summary', 'description', 'parsed_description', 'is_active',
-        'start_at', 'end_at', 'hide_before_start', 'hide_after_end', 'has_image', 'prefix',
-        'hide_submissions', 'staff_only',
+        'start_at', 'end_at', 'hide_before_start', 'hide_after_end', 'has_image', 'image_extension', 'prefix',
+        'hide_submissions', 'staff_only', 'hash',
+        'limit', 'limit_period', 'limit_character', 'reset_day',
     ];
 
     /**
@@ -24,12 +30,16 @@ class Prompt extends Model
      * @var string
      */
     protected $table = 'prompts';
+
     /**
-     * Dates on the model to convert to Carbon instances.
+     * The attributes that should be cast to native types.
      *
      * @var array
      */
-    public $dates = ['start_at', 'end_at'];
+    protected $casts = [
+        'start_at' => 'datetime',
+        'end_at'   => 'datetime',
+    ];
 
     /**
      * Validation rules for character creation.
@@ -42,7 +52,7 @@ class Prompt extends Model
         'prefix'             => 'nullable|unique:prompts|between:2,10',
         'summary'            => 'nullable',
         'description'        => 'nullable',
-        'image'              => 'mimes:png',
+        'image'              => 'mimes:png,gif,jpg,jpeg,webp,apng',
     ];
 
     /**
@@ -56,7 +66,7 @@ class Prompt extends Model
         'prefix'             => 'nullable|between:2,10',
         'summary'            => 'nullable',
         'description'        => 'nullable',
-        'image'              => 'mimes:png',
+        'image'              => 'mimes:png,gif,jpg,jpeg,webp,apng',
     ];
 
     /**********************************************************************************************
@@ -68,17 +78,8 @@ class Prompt extends Model
     /**
      * Get the category the prompt belongs to.
      */
-    public function category()
-    {
-        return $this->belongsTo('App\Models\Prompt\PromptCategory', 'prompt_category_id');
-    }
-
-    /**
-     * Get the rewards attached to this prompt.
-     */
-    public function rewards()
-    {
-        return $this->hasMany('App\Models\Prompt\PromptReward', 'prompt_id');
+    public function category() {
+        return $this->belongsTo(PromptCategory::class, 'prompt_category_id');
     }
 
     /**********************************************************************************************
@@ -94,8 +95,7 @@ class Prompt extends Model
      *
      * @return \Illuminate\Database\Eloquent\Builder
      */
-    public function scopeActive($query)
-    {
+    public function scopeActive($query) {
         return $query->where('is_active', 1)
             ->where(function ($query) {
                 $query->whereNull('start_at')->orWhere('start_at', '<', Carbon::now())->orWhere(function ($query) {
@@ -109,6 +109,34 @@ class Prompt extends Model
     }
 
     /**
+     * Scope a query to open or closed prompts.
+     *
+     * @param \Illuminate\Database\Eloquent\Builder $query
+     * @param bool                                  $isOpen
+     *
+     * @return \Illuminate\Database\Eloquent\Builder
+     */
+    public function scopeOpen($query, $isOpen) {
+        if ($isOpen) {
+            $query->where(function ($query) {
+                $query->whereNull('end_at')->where('start_at', '<', Carbon::now());
+            })->orWhere(function ($query) {
+                $query->whereNull('start_at')->where('end_at', '>', Carbon::now());
+            })->orWhere(function ($query) {
+                $query->where('start_at', '<', Carbon::now())->where('end_at', '>', Carbon::now());
+            })->orWhere(function ($query) {
+                $query->whereNull('end_at')->whereNull('start_at');
+            });
+        } else {
+            $query->where(function ($query) {
+                $query->whereNull('end_at')->where('start_at', '>', Carbon::now());
+            })->orWhere(function ($query) {
+                $query->whereNull('start_at')->where('end_at', '<', Carbon::now());
+            })->orWhere('start_at', '>', Carbon::now())->orWhere('end_at', '<', Carbon::now());
+        }
+    }
+
+    /**
      * Scope a query to include or exclude staff-only prompts.
      *
      * @param \Illuminate\Database\Eloquent\Builder $query
@@ -116,8 +144,7 @@ class Prompt extends Model
      *
      * @return \Illuminate\Database\Eloquent\Builder
      */
-    public function scopeStaffOnly($query, $user)
-    {
+    public function scopeStaffOnly($query, $user) {
         if ($user && $user->isStaff) {
             return $query;
         }
@@ -133,8 +160,7 @@ class Prompt extends Model
      *
      * @return \Illuminate\Database\Eloquent\Builder
      */
-    public function scopeSortAlphabetical($query, $reverse = false)
-    {
+    public function scopeSortAlphabetical($query, $reverse = false) {
         return $query->orderBy('name', $reverse ? 'DESC' : 'ASC');
     }
 
@@ -145,8 +171,7 @@ class Prompt extends Model
      *
      * @return \Illuminate\Database\Eloquent\Builder
      */
-    public function scopeSortCategory($query)
-    {
+    public function scopeSortCategory($query) {
         if (PromptCategory::all()->count()) {
             return $query->orderBy(PromptCategory::select('sort')->whereColumn('prompts.prompt_category_id', 'prompt_categories.id'), 'DESC');
         }
@@ -158,24 +183,12 @@ class Prompt extends Model
      * Scope a query to sort features by newest first.
      *
      * @param \Illuminate\Database\Eloquent\Builder $query
+     * @param mixed                                 $reverse
      *
      * @return \Illuminate\Database\Eloquent\Builder
      */
-    public function scopeSortNewest($query)
-    {
-        return $query->orderBy('id', 'DESC');
-    }
-
-    /**
-     * Scope a query to sort features oldest first.
-     *
-     * @param \Illuminate\Database\Eloquent\Builder $query
-     *
-     * @return \Illuminate\Database\Eloquent\Builder
-     */
-    public function scopeSortOldest($query)
-    {
-        return $query->orderBy('id');
+    public function scopeSortNewest($query, $reverse = false) {
+        return $query->orderBy('id', $reverse ? 'ASC' : 'DESC');
     }
 
     /**
@@ -186,8 +199,7 @@ class Prompt extends Model
      *
      * @return \Illuminate\Database\Eloquent\Builder
      */
-    public function scopeSortStart($query, $reverse = false)
-    {
+    public function scopeSortStart($query, $reverse = false) {
         return $query->orderBy('start_at', $reverse ? 'DESC' : 'ASC');
     }
 
@@ -199,8 +211,7 @@ class Prompt extends Model
      *
      * @return \Illuminate\Database\Eloquent\Builder
      */
-    public function scopeSortEnd($query, $reverse = false)
-    {
+    public function scopeSortEnd($query, $reverse = false) {
         return $query->orderBy('end_at', $reverse ? 'DESC' : 'ASC');
     }
 
@@ -215,9 +226,8 @@ class Prompt extends Model
      *
      * @return string
      */
-    public function getDisplayNameAttribute()
-    {
-        return '<a href="'.$this->url.'" class="display-prompt">'.$this->name.'</a>';
+    public function getDisplayNameAttribute() {
+        return '<a href="'.$this->idUrl.'" class="display-prompt">'.$this->name.'</a>';
     }
 
     /**
@@ -225,8 +235,7 @@ class Prompt extends Model
      *
      * @return string
      */
-    public function getImageDirectoryAttribute()
-    {
+    public function getImageDirectoryAttribute() {
         return 'images/data/prompts';
     }
 
@@ -235,9 +244,8 @@ class Prompt extends Model
      *
      * @return string
      */
-    public function getImageFileNameAttribute()
-    {
-        return $this->id.'-image.png';
+    public function getImageFileNameAttribute() {
+        return $this->id.'-'.$this->hash.'-image.'.$this->image_extension;
     }
 
     /**
@@ -245,8 +253,7 @@ class Prompt extends Model
      *
      * @return string
      */
-    public function getImagePathAttribute()
-    {
+    public function getImagePathAttribute() {
         return public_path($this->imageDirectory);
     }
 
@@ -255,8 +262,7 @@ class Prompt extends Model
      *
      * @return string
      */
-    public function getImageUrlAttribute()
-    {
+    public function getImageUrlAttribute() {
         if (!$this->has_image) {
             return null;
         }
@@ -269,9 +275,17 @@ class Prompt extends Model
      *
      * @return string
      */
-    public function getUrlAttribute()
-    {
+    public function getUrlAttribute() {
         return url('prompts/prompts?name='.$this->name);
+    }
+
+    /**
+     * Gets the URL of the individual prompt's page, by ID.
+     *
+     * @return string
+     */
+    public function getIdUrlAttribute() {
+        return url('prompts/'.$this->id);
     }
 
     /**
@@ -279,8 +293,63 @@ class Prompt extends Model
      *
      * @return string
      */
-    public function getAssetTypeAttribute()
-    {
+    public function getAssetTypeAttribute() {
         return 'prompts';
+    }
+
+    /**
+     * Gets the admin edit URL.
+     *
+     * @return string
+     */
+    public function getAdminUrlAttribute() {
+        return url('admin/data/prompts/edit/'.$this->id);
+    }
+
+    /**
+     * Gets the power required to edit this model.
+     *
+     * @return string
+     */
+    public function getAdminPowerAttribute() {
+        return 'edit_data';
+    }
+
+    /**********************************************************************************************
+
+        OTHER FUNCTIONS
+
+    **********************************************************************************************/
+
+    /**
+     * Get an array of how many prompts the user has completed in general.
+     *
+     * @param mixed $user
+     * @param mixed $characters
+     *
+     * @return array
+     */
+    public function getCount($user, $characters = null) {
+        // filter the submissions by hour/day/week/etc and returns count
+        if ($characters && count($characters)) {
+            $ids = $characters->pluck('id');
+            $submissions = Submission::submitted($this->id, $user->id)->whereHas('characters', function ($q) use ($ids) {
+                $q->whereIn('character_id', $ids);
+            })->get();
+        } else {
+            $submissions = Submission::submitted($this->id, $user->id)->get();
+        }
+
+        $count['all'] = $submissions->count();
+        $count['Hour'] = $submissions->where('created_at', '>=', now()->startOfHour())->count();
+        $count['Day'] = $submissions->where('created_at', '>=', now()->startOfDay())->count();
+        $count['Week'] = $submissions->where('created_at', '>=', now()->startOfWeek($this->reset_day ?? Settings::get('weekly_reset_day') ?? 1))->count();
+        $count['BiWeekly'] = $submissions->where('created_at', '>=', now()->subWeeks(2))->count();
+        $count['Month'] = $submissions->where('created_at', '>=', now()->startOfMonth())->count();
+        $count['BiMonthly'] = $submissions->where('created_at', '>=', now()->subMonths(2))->count();
+        $count['Quarter'] = $submissions->where('created_at', '>=', now()->subMonths(3))->count();
+        $count['Year'] = $submissions->where('created_at', '>=', now()->startOfYear())->count();
+
+        return $count;
     }
 }

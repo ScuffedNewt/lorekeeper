@@ -2,7 +2,7 @@
     $(document).ready(function() {
         // Code generation ////////////////////////////////////////////////////////////////////////////
 
-        var codeFormat = "{{ Config::get('lorekeeper.settings.character_codes') }}";
+        var codeFormat = "{{ config('lorekeeper.settings.character_codes') }}";
         var $code = $('#code');
         var $number = $('#number');
         var $category = $('#category');
@@ -28,8 +28,8 @@
         $pullNumber.on('click', function(e) {
             e.preventDefault();
             $pullNumber.prop('disabled', true);
-            $.get( "{{ url('admin/masterlist/get-number') }}?category=" + $category.val(), function( data ) {
-                $number.val( data );
+            $.get("{{ url('admin/masterlist/get-number') }}?category=" + $category.val(), function(data) {
+                $number.val(data);
                 $pullNumber.prop('disabled', false);
                 updateCode();
             });

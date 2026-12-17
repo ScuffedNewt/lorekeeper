@@ -6,10 +6,9 @@ use App\Models\Feature\Feature;
 use App\Models\Feature\FeatureCategory;
 use App\Models\Species\Species;
 use App\Models\Species\Subtype;
-use DB;
+use Illuminate\Support\Facades\DB;
 
-class FeatureService extends Service
-{
+class FeatureService extends Service {
     /*
     |--------------------------------------------------------------------------
     | Feature Service
@@ -31,10 +30,9 @@ class FeatureService extends Service
      * @param array                 $data
      * @param \App\Models\User\User $user
      *
-     * @return \App\Models\Feature\FeatureCategory|bool
+     * @return bool|FeatureCategory
      */
-    public function createFeatureCategory($data, $user)
-    {
+    public function createFeatureCategory($data, $user) {
         DB::beginTransaction();
 
         try {
@@ -43,6 +41,8 @@ class FeatureService extends Service
             $image = null;
             if (isset($data['image']) && $data['image']) {
                 $data['has_image'] = 1;
+                $data['image_extension'] = $data['image']->getClientOriginalExtension();
+                $data['hash'] = randomString(10);
                 $image = $data['image'];
                 unset($data['image']);
             } else {
@@ -70,14 +70,13 @@ class FeatureService extends Service
     /**
      * Update a category.
      *
-     * @param \App\Models\Feature\FeatureCategory $category
-     * @param array                               $data
-     * @param \App\Models\User\User               $user
+     * @param FeatureCategory       $category
+     * @param array                 $data
+     * @param \App\Models\User\User $user
      *
-     * @return \App\Models\Feature\FeatureCategory|bool
+     * @return bool|FeatureCategory
      */
-    public function updateFeatureCategory($category, $data, $user)
-    {
+    public function updateFeatureCategory($category, $data, $user) {
         DB::beginTransaction();
 
         try {
@@ -88,9 +87,16 @@ class FeatureService extends Service
 
             $data = $this->populateCategoryData($data, $category);
 
+            $oldImageFileName = null;
+            if ($category->has_image) {
+                $oldImageFileName = $category->categoryImageFileName;
+            }
+
             $image = null;
             if (isset($data['image']) && $data['image']) {
                 $data['has_image'] = 1;
+                $data['image_extension'] = $data['image']->getClientOriginalExtension();
+                $data['hash'] = randomString(10);
                 $image = $data['image'];
                 unset($data['image']);
             }
@@ -101,12 +107,8 @@ class FeatureService extends Service
                 throw new \Exception('Failed to log admin action.');
             }
 
-            if (!$this->logAdminAction($user, 'Updated Feature Category', 'Updated '.$category->displayName)) {
-                throw new \Exception('Failed to log admin action.');
-            }
-
-            if ($category) {
-                $this->handleImage($image, $category->categoryImagePath, $category->categoryImageFileName);
+            if ($image) {
+                $this->handleImage($image, $category->categoryImagePath, $category->categoryImageFileName, $oldImageFileName);
             }
 
             return $this->commitReturn($category);
@@ -120,13 +122,12 @@ class FeatureService extends Service
     /**
      * Delete a category.
      *
-     * @param \App\Models\Feature\FeatureCategory $category
-     * @param mixed                               $user
+     * @param FeatureCategory $category
+     * @param mixed           $user
      *
      * @return bool
      */
-    public function deleteFeatureCategory($category, $user)
-    {
+    public function deleteFeatureCategory($category, $user) {
         DB::beginTransaction();
 
         try {
@@ -139,9 +140,7 @@ class FeatureService extends Service
                 throw new \Exception('Failed to log admin action.');
             }
 
-            if ($category->has_image) {
-                $this->deleteImage($category->categoryImagePath, $category->categoryImageFileName);
-            }
+            $this->deleteImage($category->categoryImagePath, $category->categoryImageFileName);
             $category->delete();
 
             return $this->commitReturn(true);
@@ -159,8 +158,7 @@ class FeatureService extends Service
      *
      * @return bool
      */
-    public function sortFeatureCategory($data)
-    {
+    public function sortFeatureCategory($data) {
         DB::beginTransaction();
 
         try {
@@ -191,10 +189,9 @@ class FeatureService extends Service
      * @param array                 $data
      * @param \App\Models\User\User $user
      *
-     * @return \App\Models\Feature\Feature|bool
+     * @return bool|Feature
      */
-    public function createFeature($data, $user)
-    {
+    public function createFeature($data, $user) {
         DB::beginTransaction();
 
         try {
@@ -204,24 +201,26 @@ class FeatureService extends Service
             if (isset($data['species_id']) && $data['species_id'] == 'none') {
                 $data['species_id'] = null;
             }
-            if (isset($data['subtype_id']) && $data['subtype_id'] == 'none') {
-                $data['subtype_id'] = null;
-            }
-
             if ((isset($data['feature_category_id']) && $data['feature_category_id']) && !FeatureCategory::where('id', $data['feature_category_id'])->exists()) {
                 throw new \Exception('The selected trait category is invalid.');
             }
             if ((isset($data['species_id']) && $data['species_id']) && !Species::where('id', $data['species_id'])->exists()) {
                 throw new \Exception('The selected species is invalid.');
             }
-            if (isset($data['subtype_id']) && $data['subtype_id']) {
-                $subtype = Subtype::find($data['subtype_id']);
+            if (isset($data['subtype_ids']) && $data['subtype_ids']) {
+                $subtype = Subtype::find($data['subtype_ids']);
                 if (!(isset($data['species_id']) && $data['species_id'])) {
                     throw new \Exception('Species must be selected to select a subtype.');
                 }
-                if (!$subtype || $subtype->species_id != $data['species_id']) {
-                    throw new \Exception('Selected subtype invalid or does not match species.');
+
+                foreach ($data['subtype_ids'] as $subtypeId) {
+                    $subtype = Subtype::find($subtypeId);
+                    if (!$subtype || $subtype->species_id != $data['species_id']) {
+                        throw new \Exception('Selected subtype invalid or does not match species.');
+                    }
                 }
+            } else {
+                $data['subtype_ids'] = [];
             }
 
             $data = $this->populateData($data);
@@ -229,6 +228,8 @@ class FeatureService extends Service
             $image = null;
             if (isset($data['image']) && $data['image']) {
                 $data['has_image'] = 1;
+                $data['image_extension'] = $data['image']->getClientOriginalExtension();
+                $data['hash'] = randomString(10);
                 $image = $data['image'];
                 unset($data['image']);
             } else {
@@ -236,6 +237,10 @@ class FeatureService extends Service
             }
 
             $feature = Feature::create($data);
+
+            foreach ($data['subtype_ids'] as $subtypeId) {
+                $feature->subtypes()->attach($subtypeId);
+            }
 
             if (!$this->logAdminAction($user, 'Created Feature', 'Created '.$feature->displayName)) {
                 throw new \Exception('Failed to log admin action.');
@@ -256,14 +261,13 @@ class FeatureService extends Service
     /**
      * Updates a feature.
      *
-     * @param \App\Models\Feature\Feature $feature
-     * @param array                       $data
-     * @param \App\Models\User\User       $user
+     * @param Feature               $feature
+     * @param array                 $data
+     * @param \App\Models\User\User $user
      *
-     * @return \App\Models\Feature\Feature|bool
+     * @return bool|Feature
      */
-    public function updateFeature($feature, $data, $user)
-    {
+    public function updateFeature($feature, $data, $user) {
         DB::beginTransaction();
 
         try {
@@ -272,9 +276,6 @@ class FeatureService extends Service
             }
             if (isset($data['species_id']) && $data['species_id'] == 'none') {
                 $data['species_id'] = null;
-            }
-            if (isset($data['subtype_id']) && $data['subtype_id'] == 'none') {
-                $data['subtype_id'] = null;
             }
 
             // More specific validation
@@ -287,21 +288,42 @@ class FeatureService extends Service
             if ((isset($data['species_id']) && $data['species_id']) && !Species::where('id', $data['species_id'])->exists()) {
                 throw new \Exception('The selected species is invalid.');
             }
-            if (isset($data['subtype_id']) && $data['subtype_id']) {
-                $subtype = Subtype::find($data['subtype_id']);
+            if (isset($data['subtype_ids']) && $data['subtype_ids']) {
+                $subtype = Subtype::find($data['subtype_ids']);
                 if (!(isset($data['species_id']) && $data['species_id'])) {
                     throw new \Exception('Species must be selected to select a subtype.');
                 }
-                if (!$subtype || $subtype->species_id != $data['species_id']) {
-                    throw new \Exception('Selected subtype invalid or does not match species.');
+
+                foreach ($data['subtype_ids'] as $subtypeId) {
+                    $subtype = Subtype::find($subtypeId);
+                    if (!$subtype || $subtype->species_id != $data['species_id']) {
+                        throw new \Exception('Selected subtype invalid or does not match species.');
+                    }
+                }
+            } else {
+                $data['subtype_ids'] = [];
+            }
+
+            $data = $this->populateData($data, $feature);
+
+            // remove old subtypes
+            $feature->subtypes()->detach();
+            if (isset($data['subtype_ids']) && $data['subtype_ids']) {
+                foreach ($data['subtype_ids'] as $subtypeId) {
+                    $feature->subtypes()->attach($subtypeId);
                 }
             }
 
-            $data = $this->populateData($data);
+            $oldImageFileName = null;
+            if ($feature->has_image) {
+                $oldImageFileName = $feature->imageFileName;
+            }
 
             $image = null;
             if (isset($data['image']) && $data['image']) {
                 $data['has_image'] = 1;
+                $data['image_extension'] = $data['image']->getClientOriginalExtension();
+                $data['hash'] = randomString(10);
                 $image = $data['image'];
                 unset($data['image']);
             }
@@ -312,8 +334,8 @@ class FeatureService extends Service
                 throw new \Exception('Failed to log admin action.');
             }
 
-            if ($feature) {
-                $this->handleImage($image, $feature->imagePath, $feature->imageFileName);
+            if ($image) {
+                $this->handleImage($image, $feature->imagePath, $feature->imageFileName, $oldImageFileName);
             }
 
             return $this->commitReturn($feature);
@@ -327,13 +349,12 @@ class FeatureService extends Service
     /**
      * Deletes a feature.
      *
-     * @param \App\Models\Feature\Feature $feature
-     * @param mixed                       $user
+     * @param Feature $feature
+     * @param mixed   $user
      *
      * @return bool
      */
-    public function deleteFeature($feature, $user)
-    {
+    public function deleteFeature($feature, $user) {
         DB::beginTransaction();
 
         try {
@@ -346,9 +367,9 @@ class FeatureService extends Service
                 throw new \Exception('Failed to log admin action.');
             }
 
-            if ($feature->has_image) {
-                $this->deleteImage($feature->imagePath, $feature->imageFileName);
-            }
+            $feature->subtypes()->detach();
+
+            $this->deleteImage($feature->imagePath, $feature->imageFileName);
             $feature->delete();
 
             return $this->commitReturn(true);
@@ -362,15 +383,18 @@ class FeatureService extends Service
     /**
      * Handle category data.
      *
-     * @param array                                    $data
-     * @param \App\Models\Feature\FeatureCategory|null $category
+     * @param array                $data
+     * @param FeatureCategory|null $category
      *
      * @return array
      */
-    private function populateCategoryData($data, $category = null)
-    {
+    private function populateCategoryData($data, $category = null) {
         if (isset($data['description']) && $data['description']) {
             $data['parsed_description'] = parse($data['description']);
+        }
+
+        if (!isset($data['is_visible'])) {
+            $data['is_visible'] = 0;
         }
 
         if (isset($data['remove_image'])) {
@@ -387,13 +411,12 @@ class FeatureService extends Service
     /**
      * Processes user input for creating/updating a feature.
      *
-     * @param array                       $data
-     * @param \App\Models\Feature\Feature $feature
+     * @param array   $data
+     * @param Feature $feature
      *
      * @return array
      */
-    private function populateData($data, $feature = null)
-    {
+    private function populateData($data, $feature = null) {
         if (isset($data['description']) && $data['description']) {
             $data['parsed_description'] = parse($data['description']);
         }
@@ -402,6 +425,9 @@ class FeatureService extends Service
         }
         if (isset($data['feature_category_id']) && $data['feature_category_id'] == 'none') {
             $data['feature_category_id'] = null;
+        }
+        if (!isset($data['is_visible'])) {
+            $data['is_visible'] = 0;
         }
         if (isset($data['remove_image'])) {
             if ($feature && $feature->has_image && $data['remove_image']) {

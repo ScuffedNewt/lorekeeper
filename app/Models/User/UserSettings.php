@@ -4,8 +4,7 @@ namespace App\Models\User;
 
 use App\Models\Model;
 
-class UserSettings extends Model
-{
+class UserSettings extends Model {
     /**
      * The attributes that are mass assignable.
      *
@@ -13,7 +12,8 @@ class UserSettings extends Model
      */
     protected $fillable = [
         'is_fto', 'submission_count', 'banned_at', 'ban_reason', 'birthday_setting',
-        'deactivate_reason', 'deactivated_at',
+        'deactivate_reason', 'deactivated_at', 'content_warning_visibility', 'allow_profile_comments',
+        'stack_auto_selected',
     ];
 
     /**
@@ -24,11 +24,14 @@ class UserSettings extends Model
     protected $table = 'user_settings';
 
     /**
-     * Dates on the model to convert to Carbon instances.
+     * The attributes that should be cast to native types.
      *
      * @var array
      */
-    protected $dates = ['banned_at', 'deactivated_at'];
+    protected $casts = [
+        'banned_at'      => 'datetime',
+        'deactivated_at' => 'datetime',
+    ];
 
     /**
      * The primary key of the model.
@@ -46,8 +49,7 @@ class UserSettings extends Model
     /**
      * Get the user this set of settings belongs to.
      */
-    public function user()
-    {
-        return $this->belongsTo('App\Models\User\User');
+    public function user() {
+        return $this->belongsTo(User::class);
     }
 }

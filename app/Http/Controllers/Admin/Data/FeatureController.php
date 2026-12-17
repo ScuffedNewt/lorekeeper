@@ -9,11 +9,10 @@ use App\Models\Rarity;
 use App\Models\Species\Species;
 use App\Models\Species\Subtype;
 use App\Services\FeatureService;
-use Auth;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
-class FeatureController extends Controller
-{
+class FeatureController extends Controller {
     /*
     |--------------------------------------------------------------------------
     | Admin / Feature Controller
@@ -35,8 +34,7 @@ class FeatureController extends Controller
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function getIndex()
-    {
+    public function getIndex() {
         return view('admin.features.feature_categories', [
             'categories' => FeatureCategory::orderBy('sort', 'DESC')->get(),
         ]);
@@ -47,8 +45,7 @@ class FeatureController extends Controller
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function getCreateFeatureCategory()
-    {
+    public function getCreateFeatureCategory() {
         return view('admin.features.create_edit_feature_category', [
             'category' => new FeatureCategory,
         ]);
@@ -61,8 +58,7 @@ class FeatureController extends Controller
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function getEditFeatureCategory($id)
-    {
+    public function getEditFeatureCategory($id) {
         $category = FeatureCategory::find($id);
         if (!$category) {
             abort(404);
@@ -81,11 +77,10 @@ class FeatureController extends Controller
      *
      * @return \Illuminate\Http\RedirectResponse
      */
-    public function postCreateEditFeatureCategory(Request $request, FeatureService $service, $id = null)
-    {
+    public function postCreateEditFeatureCategory(Request $request, FeatureService $service, $id = null) {
         $id ? $request->validate(FeatureCategory::$updateRules) : $request->validate(FeatureCategory::$createRules);
         $data = $request->only([
-            'name', 'description', 'image', 'remove_image',
+            'name', 'description', 'image', 'remove_image', 'is_visible',
         ]);
         if ($id && $service->updateFeatureCategory(FeatureCategory::find($id), $data, Auth::user())) {
             flash('Category updated successfully.')->success();
@@ -109,8 +104,7 @@ class FeatureController extends Controller
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function getDeleteFeatureCategory($id)
-    {
+    public function getDeleteFeatureCategory($id) {
         $category = FeatureCategory::find($id);
 
         return view('admin.features._delete_feature_category', [
@@ -126,8 +120,7 @@ class FeatureController extends Controller
      *
      * @return \Illuminate\Http\RedirectResponse
      */
-    public function postDeleteFeatureCategory(Request $request, FeatureService $service, $id)
-    {
+    public function postDeleteFeatureCategory(Request $request, FeatureService $service, $id) {
         if ($id && $service->deleteFeatureCategory(FeatureCategory::find($id), Auth::user())) {
             flash('Category deleted successfully.')->success();
         } else {
@@ -146,8 +139,7 @@ class FeatureController extends Controller
      *
      * @return \Illuminate\Http\RedirectResponse
      */
-    public function postSortFeatureCategory(Request $request, FeatureService $service)
-    {
+    public function postSortFeatureCategory(Request $request, FeatureService $service) {
         if ($service->sortFeatureCategory($request->get('sort'))) {
             flash('Category order updated successfully.')->success();
         } else {
@@ -170,32 +162,86 @@ class FeatureController extends Controller
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function getFeatureIndex(Request $request)
-    {
+    public function getFeatureIndex(Request $request) {
         $query = Feature::query();
-        $data = $request->only(['rarity_id', 'feature_category_id', 'species_id', 'name']);
+        $data = $request->only(['rarity_id', 'feature_category_id', 'species_id', 'subtype_id', 'name', 'sort', 'visibility']);
         if (isset($data['rarity_id']) && $data['rarity_id'] != 'none') {
             $query->where('rarity_id', $data['rarity_id']);
         }
         if (isset($data['feature_category_id']) && $data['feature_category_id'] != 'none') {
-            $query->where('feature_category_id', $data['feature_category_id']);
+            if ($data['feature_category_id'] == 'withoutOption') {
+                $query->whereNull('feature_category_id');
+            } else {
+                $query->where('feature_category_id', $data['feature_category_id']);
+            }
         }
         if (isset($data['species_id']) && $data['species_id'] != 'none') {
-            $query->where('species_id', $data['species_id']);
+            if ($data['species_id'] == 'withoutOption') {
+                $query->whereNull('species_id');
+            } else {
+                $query->where('species_id', $data['species_id']);
+            }
         }
         if (isset($data['subtype_id']) && $data['subtype_id'] != 'none') {
-            $query->where('subtype_id', $data['subtype_id']);
+            if ($data['subtype_id'] == 'withoutOption') {
+                $query->doesntHave('subtypes');
+            } else {
+                $query->whereHas('subtypes', function ($query) use ($data) {
+                    $query->where('subtype_id', $data['subtype_id']);
+                });
+            }
         }
         if (isset($data['name'])) {
             $query->where('name', 'LIKE', '%'.$data['name'].'%');
+        }
+        if (isset($data['visibility']) && $data['visibility'] != 'none') {
+            if ($data['visibility'] == 'visibleOnly') {
+                $query->where('is_visible', '=', 1);
+            } else {
+                $query->where('is_visible', '=', 0);
+            }
+        }
+
+        if (isset($data['sort'])) {
+            switch ($data['sort']) {
+                case 'alpha':
+                    $query->sortAlphabetical();
+                    break;
+                case 'alpha-reverse':
+                    $query->sortAlphabetical(true);
+                    break;
+                case 'category':
+                    $query->sortCategory();
+                    break;
+                case 'rarity':
+                    $query->sortRarity();
+                    break;
+                case 'rarity-reverse':
+                    $query->sortRarity(true);
+                    break;
+                case 'species':
+                    $query->sortSpecies();
+                    break;
+                case 'subtypes':
+                    $query->sortSubtype();
+                    break;
+                case 'newest':
+                    $query->sortNewest();
+                    break;
+                case 'oldest':
+                    $query->sortNewest(true);
+                    break;
+            }
+        } else {
+            $query->sortNewest(true);
         }
 
         return view('admin.features.features', [
             'features'   => $query->paginate(20)->appends($request->query()),
             'rarities'   => ['none' => 'Any Rarity'] + Rarity::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
-            'specieses'  => ['none' => 'Any Species'] + Species::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
-            'subtypes'   => ['none' => 'Any Subtype'] + Subtype::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
-            'categories' => ['none' => 'Any Category'] + FeatureCategory::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
+            'specieses'  => ['none' => 'Any Species'] + ['withoutOption' => 'Without Species'] + Species::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
+            'subtypes'   => ['none' => 'Any Subtype'] + ['withoutOption' => 'Without Subtype'] + Subtype::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
+            'categories' => ['none' => 'Any Category'] + ['withoutOption' => 'Without Category'] + FeatureCategory::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
         ]);
     }
 
@@ -204,13 +250,12 @@ class FeatureController extends Controller
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function getCreateFeature()
-    {
+    public function getCreateFeature() {
         return view('admin.features.create_edit_feature', [
             'feature'    => new Feature,
             'rarities'   => ['none' => 'Select a Rarity'] + Rarity::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
             'specieses'  => ['none' => 'No restriction'] + Species::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
-            'subtypes'   => ['none' => 'No subtype'] + Subtype::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
+            'subtypes'   => Subtype::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
             'categories' => ['none' => 'No category'] + FeatureCategory::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
         ]);
     }
@@ -222,8 +267,7 @@ class FeatureController extends Controller
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function getEditFeature($id)
-    {
+    public function getEditFeature($id) {
         $feature = Feature::find($id);
         if (!$feature) {
             abort(404);
@@ -233,7 +277,7 @@ class FeatureController extends Controller
             'feature'    => $feature,
             'rarities'   => ['none' => 'Select a Rarity'] + Rarity::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
             'specieses'  => ['none' => 'No restriction'] + Species::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
-            'subtypes'   => ['none' => 'No subtype'] + Subtype::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
+            'subtypes'   => Subtype::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
             'categories' => ['none' => 'No category'] + FeatureCategory::orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
         ]);
     }
@@ -246,11 +290,10 @@ class FeatureController extends Controller
      *
      * @return \Illuminate\Http\RedirectResponse
      */
-    public function postCreateEditFeature(Request $request, FeatureService $service, $id = null)
-    {
+    public function postCreateEditFeature(Request $request, FeatureService $service, $id = null) {
         $id ? $request->validate(Feature::$updateRules) : $request->validate(Feature::$createRules);
         $data = $request->only([
-            'name', 'species_id', 'subtype_id', 'rarity_id', 'feature_category_id', 'description', 'image', 'remove_image',
+            'name', 'species_id', 'subtype_ids', 'rarity_id', 'feature_category_id', 'description', 'image', 'remove_image', 'is_visible',
         ]);
         if ($id && $service->updateFeature(Feature::find($id), $data, Auth::user())) {
             flash('Trait updated successfully.')->success();
@@ -274,8 +317,7 @@ class FeatureController extends Controller
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function getDeleteFeature($id)
-    {
+    public function getDeleteFeature($id) {
         $feature = Feature::find($id);
 
         return view('admin.features._delete_feature', [
@@ -291,8 +333,7 @@ class FeatureController extends Controller
      *
      * @return \Illuminate\Http\RedirectResponse
      */
-    public function postDeleteFeature(Request $request, FeatureService $service, $id)
-    {
+    public function postDeleteFeature(Request $request, FeatureService $service, $id) {
         if ($id && $service->deleteFeature(Feature::find($id), Auth::user())) {
             flash('Trait deleted successfully.')->success();
         } else {
@@ -302,5 +343,20 @@ class FeatureController extends Controller
         }
 
         return redirect()->to('admin/data/traits');
+    }
+
+    /**
+     * Shows the edit subtype portion of the modal.
+     *
+     * @return \Illuminate\Contracts\Support\Renderable
+     */
+    public function getCreateEditFeatureSubtype(Request $request) {
+        $species = $request->input('species');
+        $subtype_ids = $request->input('subtype_ids');
+
+        return view('admin.features._create_edit_feature_subtype', [
+            'subtypes'    => Subtype::where('species_id', '=', $species)->orderBy('sort', 'DESC')->pluck('name', 'id')->toArray(),
+            'subtype_ids' => $subtype_ids,
+        ]);
     }
 }

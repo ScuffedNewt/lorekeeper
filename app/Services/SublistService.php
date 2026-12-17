@@ -5,10 +5,9 @@ namespace App\Services;
 use App\Models\Character\CharacterCategory;
 use App\Models\Character\Sublist;
 use App\Models\Species\Species;
-use DB;
+use Illuminate\Support\Facades\DB;
 
-class SublistService extends Service
-{
+class SublistService extends Service {
     /*
     |--------------------------------------------------------------------------
     | Sub Masterlist Service
@@ -30,16 +29,15 @@ class SublistService extends Service
      * @param array $data
      * @param array $contents
      *
-     * @return \App\Models\Character\Sublist|bool
+     * @return bool|Sublist
      */
-    public function createSublist($data, $contents)
-    {
+    public function createSublist($data, $contents) {
         DB::beginTransaction();
 
         try {
             $sublist = Sublist::create($data);
 
-            //update categories and species
+            // update categories and species
             if (isset($contents['categories']) && $contents['categories']) {
                 CharacterCategory::whereIn('id', $contents['categories'])->update(['masterlist_sub_id' => $sublist->id]);
             }
@@ -58,14 +56,13 @@ class SublistService extends Service
     /**
      * Update a sublist.
      *
-     * @param \App\Models\Character\Sublist $sublist
-     * @param array                         $data
-     * @param array                         $contents
+     * @param Sublist $sublist
+     * @param array   $data
+     * @param array   $contents
      *
-     * @return \App\Models\Character\Sublist|bool
+     * @return bool|Sublist
      */
-    public function updateSublist($sublist, $data, $contents)
-    {
+    public function updateSublist($sublist, $data, $contents) {
         DB::beginTransaction();
 
         try {
@@ -74,10 +71,10 @@ class SublistService extends Service
                 throw new \Exception('The name has already been taken.');
             }
 
-            //update sublist
+            // update sublist
             $sublist->update($data);
 
-            //update categories and species
+            // update categories and species
             CharacterCategory::where('masterlist_sub_id', $sublist->id)->update(['masterlist_sub_id' => 0]);
             Species::where('masterlist_sub_id', $sublist->id)->update(['masterlist_sub_id' => 0]);
             if (isset($contents['categories'])) {
@@ -98,12 +95,11 @@ class SublistService extends Service
     /**
      * Delete a sublist.
      *
-     * @param \App\Models\Character\Sublist $sublist
+     * @param Sublist $sublist
      *
      * @return bool
      */
-    public function deleteSublist($sublist)
-    {
+    public function deleteSublist($sublist) {
         DB::beginTransaction();
 
         try {
@@ -128,8 +124,7 @@ class SublistService extends Service
      *
      * @return bool
      */
-    public function sortSublist($data)
-    {
+    public function sortSublist($data) {
         DB::beginTransaction();
 
         try {

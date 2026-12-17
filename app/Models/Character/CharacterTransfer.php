@@ -2,11 +2,11 @@
 
 namespace App\Models\Character;
 
+use App\Facades\Settings;
 use App\Models\Model;
-use Settings;
+use App\Models\User\User;
 
-class CharacterTransfer extends Model
-{
+class CharacterTransfer extends Model {
     /**
      * The attributes that are mass assignable.
      *
@@ -23,6 +23,16 @@ class CharacterTransfer extends Model
      * @var string
      */
     protected $table = 'character_transfers';
+
+    /**
+     * The attributes that should be cast to native types.
+     *
+     * @var array
+     */
+    protected $casts = [
+        'data' => 'array',
+    ];
+
     /**
      * Whether the model contains timestamps to be saved and updated.
      *
@@ -39,25 +49,22 @@ class CharacterTransfer extends Model
     /**
      * Get the user who initiated the transfer.
      */
-    public function sender()
-    {
-        return $this->belongsTo('App\Models\User\User', 'sender_id');
+    public function sender() {
+        return $this->belongsTo(User::class, 'sender_id');
     }
 
     /**
      * Get the user who received the transfer.
      */
-    public function recipient()
-    {
-        return $this->belongsTo('App\Models\User\User', 'recipient_id');
+    public function recipient() {
+        return $this->belongsTo(User::class, 'recipient_id');
     }
 
     /**
      * Get the character to be transferred.
      */
-    public function character()
-    {
-        return $this->belongsTo('App\Models\Character\Character');
+    public function character() {
+        return $this->belongsTo(Character::class);
     }
 
     /**********************************************************************************************
@@ -73,8 +80,7 @@ class CharacterTransfer extends Model
      *
      * @return \Illuminate\Database\Eloquent\Builder
      */
-    public function scopeActive($query)
-    {
+    public function scopeActive($query) {
         $query->where('status', 'Pending');
 
         if (Settings::get('open_transfers_queue')) {
@@ -93,13 +99,24 @@ class CharacterTransfer extends Model
      *
      * @return \Illuminate\Database\Eloquent\Builder
      */
-    public function scopeCompleted($query)
-    {
+    public function scopeCompleted($query) {
         $query->where('status', 'Rejected')->orWhere('status', 'Canceled')->orWhere(function ($query) {
             $query->where('status', 'Accepted')->where('is_approved', 1);
         });
 
         return $query;
+    }
+
+    /**
+     * Scope a query to sort transfers by newest first.
+     *
+     * @param \Illuminate\Database\Eloquent\Builder $query
+     * @param mixed                                 $reverse
+     *
+     * @return \Illuminate\Database\Eloquent\Builder
+     */
+    public function scopeSortNewest($query, $reverse = false) {
+        return $query->orderBy('id', $reverse ? 'ASC' : 'DESC');
     }
 
     /**********************************************************************************************
@@ -113,8 +130,7 @@ class CharacterTransfer extends Model
      *
      * @return bool
      */
-    public function getIsActiveAttribute()
-    {
+    public function getIsActiveAttribute() {
         if ($this->status == 'Pending') {
             return true;
         }
@@ -123,15 +139,5 @@ class CharacterTransfer extends Model
         }
 
         return false;
-    }
-
-    /**
-     * Get the data attribute as an associative array.
-     *
-     * @return array
-     */
-    public function getDataAttribute()
-    {
-        return json_decode($this->attributes['data'], true);
     }
 }

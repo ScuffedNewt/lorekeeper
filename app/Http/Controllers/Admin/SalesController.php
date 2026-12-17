@@ -6,20 +6,52 @@ use App\Http\Controllers\Controller;
 use App\Models\Character\Character;
 use App\Models\Sales\Sales;
 use App\Services\SalesService;
-use Auth;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
-class SalesController extends Controller
-{
+class SalesController extends Controller {
     /**
      * Shows the Sales index.
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function getIndex()
-    {
+    public function getIndex(Request $request) {
+        $query = Sales::visible(Auth::user() ?? null);
+        $data = $request->only(['title', 'is_open', 'sort']);
+        if (isset($data['is_open']) && $data['is_open'] != 'none') {
+            $query->where('is_open', $data['is_open']);
+        }
+        if (isset($data['title'])) {
+            $query->where('title', 'LIKE', '%'.$data['title'].'%');
+        }
+
+        if (isset($data['sort'])) {
+            switch ($data['sort']) {
+                case 'alpha':
+                    $query->sortAlphabetical();
+                    break;
+                case 'alpha-reverse':
+                    $query->sortAlphabetical(true);
+                    break;
+                case 'newest':
+                    $query->sortNewest();
+                    break;
+                case 'oldest':
+                    $query->sortNewest(true);
+                    break;
+                case 'bump':
+                    $query->sortBump();
+                    break;
+                case 'bump-reverse':
+                    $query->sortBump(true);
+                    break;
+            }
+        } else {
+            $query->sortBump(true);
+        }
+
         return view('admin.sales.sales', [
-            'saleses' => Sales::orderBy('post_at', 'DESC')->paginate(20),
+            'saleses' => $query->paginate(20)->appends($request->query()),
         ]);
     }
 
@@ -28,8 +60,7 @@ class SalesController extends Controller
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function getCreateSales()
-    {
+    public function getCreateSales() {
         return view('admin.sales.create_edit_sales', [
             'sales' => new Sales,
         ]);
@@ -42,8 +73,7 @@ class SalesController extends Controller
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function getEditSales($id)
-    {
+    public function getEditSales($id) {
         $sales = Sales::find($id);
         if (!$sales) {
             abort(404);
@@ -61,9 +91,8 @@ class SalesController extends Controller
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function getCharacterInfo($slug)
-    {
-        $character = Character::visible()->where('slug', $slug)->first();
+    public function getCharacterInfo($slug) {
+        $character = Character::where('slug', $slug)->first();
 
         return view('home._character', [
             'character' => $character,
@@ -78,13 +107,12 @@ class SalesController extends Controller
      *
      * @return \Illuminate\Http\RedirectResponse
      */
-    public function postCreateEditSales(Request $request, SalesService $service, $id = null)
-    {
+    public function postCreateEditSales(Request $request, SalesService $service, $id = null) {
         $id ? $request->validate(Sales::$updateRules) : $request->validate(Sales::$createRules);
         $data = $request->only([
-            'title', 'text', 'post_at', 'is_visible', 'bump', 'is_open', 'comments_open_at',
+            'title', 'text', 'post_at', 'is_visible', 'bump', 'is_open', 'comments_open_at', 'image', 'remove_image',
             // Character information
-            'slug', 'sale_type', 'price', 'starting_bid', 'min_increment', 'autobuy', 'end_point', 'minimum', 'description', 'link', 'character_is_open', 'new_entry',
+            'slug', 'sale_type', 'price', 'starting_bid', 'min_increment', 'autobuy', 'end_point', 'minimum', 'description', 'link', 'character_is_open', 'new_entry', 'image_id',
         ]);
         if ($id && $service->updateSales(Sales::find($id), $data, Auth::user())) {
             flash('Sales updated successfully.')->success();
@@ -108,8 +136,7 @@ class SalesController extends Controller
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function getDeleteSales($id)
-    {
+    public function getDeleteSales($id) {
         $sales = Sales::find($id);
 
         return view('admin.sales._delete_sales', [
@@ -125,8 +152,7 @@ class SalesController extends Controller
      *
      * @return \Illuminate\Http\RedirectResponse
      */
-    public function postDeleteSales(Request $request, SalesService $service, $id)
-    {
+    public function postDeleteSales(Request $request, SalesService $service, $id) {
         if ($id && $service->deleteSales(Sales::find($id))) {
             flash('Sales deleted successfully.')->success();
         } else {

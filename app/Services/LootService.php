@@ -4,12 +4,11 @@ namespace App\Services;
 
 use App\Models\Loot\Loot;
 use App\Models\Loot\LootTable;
-use App\Models\Prompt\PromptReward;
-use DB;
+use App\Models\Reward\Reward;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 
-class LootService extends Service
-{
+class LootService extends Service {
     /*
     |--------------------------------------------------------------------------
     | Loot Service
@@ -24,14 +23,12 @@ class LootService extends Service
      *
      * @param array $data
      *
-     * @return \App\Models\Loot\LootTable|bool
+     * @return bool|LootTable
      */
-    public function createLootTable($data)
-    {
+    public function createLootTable($data) {
         DB::beginTransaction();
 
         try {
-
             // More specific validation
             foreach ($data['rewardable_type'] as $key => $type) {
                 if (!$type) {
@@ -71,23 +68,21 @@ class LootService extends Service
     /**
      * Updates a loot table.
      *
-     * @param \App\Models\Loot\LootTable $table
-     * @param array                      $data
+     * @param LootTable $table
+     * @param array     $data
      *
-     * @return \App\Models\Loot\LootTable|bool
+     * @return bool|LootTable
      */
-    public function updateLootTable($table, $data)
-    {
+    public function updateLootTable($table, $data) {
         DB::beginTransaction();
 
         try {
-
             // More specific validation
             foreach ($data['rewardable_type'] as $key => $type) {
                 if (!$type) {
                     throw new \Exception('Loot type is required.');
                 }
-                if ($type != 'ItemRarity' && !$data['rewardable_id'][$key]) {
+                if (($type != 'ItemRarity' && $type != 'ItemCategoryRarity') && !$data['rewardable_id'][$key]) {
                     throw new \Exception('Reward is required.');
                 }
                 if (!$data['quantity'][$key] || $data['quantity'][$key] < 1) {
@@ -121,19 +116,18 @@ class LootService extends Service
     /**
      * Deletes a loot table.
      *
-     * @param \App\Models\Loot\LootTable $table
+     * @param LootTable $table
      *
      * @return bool
      */
-    public function deleteLootTable($table)
-    {
+    public function deleteLootTable($table) {
         DB::beginTransaction();
 
         try {
             // Check first if the table is currently in use
             // - Prompts
             // - Box rewards (unfortunately this can't be checked easily)
-            if (PromptReward::where('rewardable_type', 'LootTable')->where('rewardable_id', $table->id)->exists()) {
+            if (Reward::where('rewardable_type', 'LootTable')->where('rewardable_id', $table->id)->exists()) {
                 throw new \Exception('A prompt uses this table to distribute rewards. Please remove it from the rewards list first.');
             }
 
@@ -151,11 +145,10 @@ class LootService extends Service
     /**
      * Handles the creation of loot for a loot table.
      *
-     * @param \App\Models\Loot\LootTable $table
-     * @param array                      $data
+     * @param LootTable $table
+     * @param array     $data
      */
-    private function populateLootTable($table, $data)
-    {
+    private function populateLootTable($table, $data) {
         // Clear the old loot...
         $table->loot()->delete();
 
@@ -167,13 +160,18 @@ class LootService extends Service
                 ];
             }
 
+            if ($type == 'None') {
+                $type = null;
+                $data['rewardable_id'][$key] = null;
+            }
+
             Loot::create([
                 'loot_table_id'   => $table->id,
                 'rewardable_type' => $type,
-                'rewardable_id'   => $data['rewardable_id'][$key] ?? 1,
+                'rewardable_id'   => $data['rewardable_id'][$key],
                 'quantity'        => $data['quantity'][$key],
                 'weight'          => $data['weight'][$key],
-                'data'            => isset($lootData) ? json_encode($lootData) : null,
+                'data'            => $lootData ?? null,
             ]);
         }
     }

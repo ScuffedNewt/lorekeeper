@@ -4,18 +4,18 @@ namespace App\Models\Currency;
 
 use App\Models\Model;
 
-class Currency extends Model
-{
+class Currency extends Model {
     /**
      * The attributes that are mass assignable.
      *
      * @var array
      */
     protected $fillable = [
-        'is_user_owned', 'is_character_owned',
+        'is_user_owned', 'is_character_owned', 'currency_category_id',
         'name', 'abbreviation', 'description', 'parsed_description', 'sort_user', 'sort_character',
         'is_displayed', 'allow_user_to_user', 'allow_user_to_character', 'allow_character_to_user',
-        'has_icon', 'has_image',
+        'has_icon', 'has_image', 'hash', 'is_visible',
+        'image_extension', 'icon_extension',
     ];
 
     /**
@@ -33,8 +33,8 @@ class Currency extends Model
         'name'         => 'required|unique:currencies|between:3,100',
         'abbreviation' => 'nullable|unique:currencies|between:1,25',
         'description'  => 'nullable',
-        'icon'         => 'mimes:png',
-        'image'        => 'mimes:png',
+        'icon'         => 'mimes:png,gif,jpg,jpeg,webp,apng',
+        'image'        => 'mimes:png,gif,jpg,jpeg,webp,apng',
     ];
 
     /**
@@ -46,9 +46,96 @@ class Currency extends Model
         'name'         => 'required|between:3,100',
         'abbreviation' => 'nullable|between:1,25',
         'description'  => 'nullable',
-        'icon'         => 'mimes:png',
-        'image'        => 'mimes:png',
+        'icon'         => 'mimes:png,gif,jpg,jpeg,webp,apng',
+        'image'        => 'mimes:png,gif,jpg,jpeg,webp,apng',
     ];
+
+    /**********************************************************************************************
+
+        RELATIONSHIPS
+
+    **********************************************************************************************/
+
+    /**
+     * Get the category the currency belongs to.
+     */
+    public function category() {
+        return $this->belongsTo(CurrencyCategory::class, 'currency_category_id');
+    }
+
+    /**********************************************************************************************
+
+        SCOPES
+
+    **********************************************************************************************/
+
+    /**
+     * Scope a query to sort currencies in alphabetical order.
+     *
+     * @param \Illuminate\Database\Eloquent\Builder $query
+     * @param bool                                  $reverse
+     *
+     * @return \Illuminate\Database\Eloquent\Builder
+     */
+    public function scopeSortAlphabetical($query, $reverse = false) {
+        return $query->orderBy('name', $reverse ? 'DESC' : 'ASC');
+    }
+
+    /**
+     * Scope a query to sort currencies in category order.
+     *
+     * @param \Illuminate\Database\Eloquent\Builder $query
+     *
+     * @return \Illuminate\Database\Eloquent\Builder
+     */
+    public function scopeSortCategory($query) {
+        if (CurrencyCategory::all()->count()) {
+            return $query->orderBy(CurrencyCategory::select('sort')->whereColumn('currencies.currency_category_id', 'currency_categories.id'), 'DESC');
+        }
+
+        return $query;
+    }
+
+    /**
+     * Scope a query to sort currencies by newest first.
+     *
+     * @param \Illuminate\Database\Eloquent\Builder $query
+     * @param mixed                                 $reverse
+     *
+     * @return \Illuminate\Database\Eloquent\Builder
+     */
+    public function scopeSortNewest($query, $reverse = false) {
+        return $query->orderBy('id', $reverse ? 'ASC' : 'DESC');
+    }
+
+    /**
+     * Scope a query to show only visible currencies.
+     *
+     * @param \Illuminate\Database\Eloquent\Builder $query
+     * @param mixed|null                            $user
+     *
+     * @return \Illuminate\Database\Eloquent\Builder
+     */
+    public function scopeVisible($query, $user = null) {
+        if ($user && $user->hasPower('edit_data')) {
+            return $query;
+        }
+
+        return $query->where('is_visible', 1);
+    }
+
+    /**********************************************************************************************
+
+        RELATIONSHIPS
+
+    **********************************************************************************************/
+
+    /**
+     * Get the conversion options for the currency.
+     */
+    public function conversions() {
+        return $this->hasMany(CurrencyConversion::class, 'currency_id');
+    }
 
     /**********************************************************************************************
 
@@ -61,8 +148,7 @@ class Currency extends Model
      *
      * @return string
      */
-    public function getDisplayIconAttribute()
-    {
+    public function getDisplayIconAttribute() {
         return '<img src="'.$this->currencyIconUrl.'" title="'.$this->name.($this->abbreviation ? ' ('.$this->abbreviation.')' : '').'" data-toggle="tooltip" alt="'.$this->name.'"/>';
     }
 
@@ -71,8 +157,7 @@ class Currency extends Model
      *
      * @return string
      */
-    public function getImageDirectoryAttribute()
-    {
+    public function getImageDirectoryAttribute() {
         return 'images/data/currencies';
     }
 
@@ -81,9 +166,8 @@ class Currency extends Model
      *
      * @return string
      */
-    public function getCurrencyImageFileNameAttribute()
-    {
-        return $this->id.'-image.png';
+    public function getCurrencyImageFileNameAttribute() {
+        return $this->id.'-'.$this->hash.'-image.'.$this->image_extension;
     }
 
     /**
@@ -91,9 +175,8 @@ class Currency extends Model
      *
      * @return string
      */
-    public function getCurrencyIconFileNameAttribute()
-    {
-        return $this->id.'-icon.png';
+    public function getCurrencyIconFileNameAttribute() {
+        return $this->id.'-'.$this->hash.'-icon.'.$this->icon_extension;
     }
 
     /**
@@ -101,8 +184,7 @@ class Currency extends Model
      *
      * @return string
      */
-    public function getCurrencyImagePathAttribute()
-    {
+    public function getCurrencyImagePathAttribute() {
         return public_path($this->imageDirectory);
     }
 
@@ -111,8 +193,7 @@ class Currency extends Model
      *
      * @return string
      */
-    public function getCurrencyIconPathAttribute()
-    {
+    public function getCurrencyIconPathAttribute() {
         return public_path($this->imageDirectory);
     }
 
@@ -121,8 +202,7 @@ class Currency extends Model
      *
      * @return string
      */
-    public function getCurrencyImageUrlAttribute()
-    {
+    public function getCurrencyImageUrlAttribute() {
         if (!$this->has_image) {
             return null;
         }
@@ -135,8 +215,7 @@ class Currency extends Model
      *
      * @return string
      */
-    public function getCurrencyIconUrlAttribute()
-    {
+    public function getCurrencyIconUrlAttribute() {
         if (!$this->has_icon) {
             return null;
         }
@@ -155,8 +234,7 @@ class Currency extends Model
      *
      * @return string
      */
-    public function getDisplayNameAttribute()
-    {
+    public function getDisplayNameAttribute() {
         return '<a href="'.$this->url.'" class="display-currency">'.$this->name.'</a>';
     }
 
@@ -165,8 +243,7 @@ class Currency extends Model
      *
      * @return string
      */
-    public function getUrlAttribute()
-    {
+    public function getUrlAttribute() {
         return url('world/currencies?name='.$this->name);
     }
 
@@ -175,9 +252,26 @@ class Currency extends Model
      *
      * @return string
      */
-    public function getAssetTypeAttribute()
-    {
+    public function getAssetTypeAttribute() {
         return 'currencies';
+    }
+
+    /**
+     * Gets the admin edit URL.
+     *
+     * @return string
+     */
+    public function getAdminUrlAttribute() {
+        return url('admin/data/currencies/edit/'.$this->id);
+    }
+
+    /**
+     * Gets the power required to edit this model.
+     *
+     * @return string
+     */
+    public function getAdminPowerAttribute() {
+        return 'edit_data';
     }
 
     /**********************************************************************************************
@@ -193,8 +287,7 @@ class Currency extends Model
      *
      * @return string
      */
-    public function display($value)
-    {
+    public function display($value) {
         $ret = '<span class="display-currency">'.$value.' ';
         if ($this->has_icon) {
             $ret .= $this->displayIcon;

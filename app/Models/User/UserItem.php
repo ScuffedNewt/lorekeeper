@@ -2,11 +2,11 @@
 
 namespace App\Models\User;
 
+use App\Models\Item\Item;
 use App\Models\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-class UserItem extends Model
-{
+class UserItem extends Model {
     use SoftDeletes;
 
     /**
@@ -26,6 +26,15 @@ class UserItem extends Model
     protected $table = 'user_items';
 
     /**
+     * The attributes that should be cast to native types.
+     *
+     * @var array
+     */
+    protected $casts = [
+        'data' => 'array',
+    ];
+
+    /**
      * Whether the model contains timestamps to be saved and updated.
      *
      * @var string
@@ -41,17 +50,15 @@ class UserItem extends Model
     /**
      * Get the user who owns the stack.
      */
-    public function user()
-    {
-        return $this->belongsTo('App\Models\User\User');
+    public function user() {
+        return $this->belongsTo(User::class);
     }
 
     /**
      * Get the item associated with this item stack.
      */
-    public function item()
-    {
-        return $this->belongsTo('App\Models\Item\Item');
+    public function item() {
+        return $this->belongsTo(Item::class);
     }
 
     /**********************************************************************************************
@@ -61,23 +68,12 @@ class UserItem extends Model
     **********************************************************************************************/
 
     /**
-     * Get the data attribute as an associative array.
-     *
-     * @return array
-     */
-    public function getDataAttribute()
-    {
-        return json_decode($this->attributes['data'], true);
-    }
-
-    /**
      * Checks if the stack is transferrable.
      *
      * @return array
      */
-    public function getIsTransferrableAttribute()
-    {
-        if (!isset($this->data['disallow_transfer']) && $this->item->allow_transfer) {
+    public function getIsTransferrableAttribute() {
+        if ((!isset($this->data['disallow_transfer']) || !$this->data['disallow_transfer']) && $this->item->allow_transfer) {
             return true;
         }
 
@@ -89,8 +85,7 @@ class UserItem extends Model
      *
      * @return int
      */
-    public function getAvailableQuantityAttribute()
-    {
+    public function getAvailableQuantityAttribute() {
         return $this->count - $this->trade_count - $this->update_count - $this->submission_count;
     }
 
@@ -99,8 +94,7 @@ class UserItem extends Model
      *
      * @return string
      */
-    public function getAssetTypeAttribute()
-    {
+    public function getAssetTypeAttribute() {
         return 'user_items';
     }
 
@@ -113,8 +107,7 @@ class UserItem extends Model
      *
      * @return string
      */
-    public function getOthers($tradeCount = 0, $updateCount = 0, $submissionCount = 0)
-    {
+    public function getOthers($tradeCount = 0, $updateCount = 0, $submissionCount = 0) {
         return $this->getHeldString($this->trade_count - $tradeCount, $this->update_count - $updateCount, $this->submission_count - $submissionCount);
     }
 
@@ -125,8 +118,7 @@ class UserItem extends Model
      *
      * @return int
      */
-    public function getAvailableContextQuantity($count)
-    {
+    public function getAvailableContextQuantity($count) {
         return $this->getAvailableQuantityAttribute() + $count;
     }
 
@@ -139,8 +131,7 @@ class UserItem extends Model
      *
      * @return string
      */
-    private function getHeldString($tradeCount, $updateCount, $submissionCount)
-    {
+    private function getHeldString($tradeCount, $updateCount, $submissionCount) {
         if (!$tradeCount && !$updateCount && !$submissionCount) {
             return null;
         }

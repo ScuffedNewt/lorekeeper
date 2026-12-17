@@ -2,10 +2,10 @@
 
 namespace App\Models\Submission;
 
+use App\Models\Character\Character;
 use App\Models\Model;
 
-class SubmissionCharacter extends Model
-{
+class SubmissionCharacter extends Model {
     /**
      * The attributes that are mass assignable.
      *
@@ -22,6 +22,15 @@ class SubmissionCharacter extends Model
      */
     protected $table = 'submission_characters';
 
+    /**
+     * The attributes that should be cast to native types.
+     *
+     * @var array
+     */
+    protected $casts = [
+        'data' => 'array',
+    ];
+
     /**********************************************************************************************
 
         RELATIONS
@@ -31,17 +40,15 @@ class SubmissionCharacter extends Model
     /**
      * Get the submission this is attached to.
      */
-    public function submission()
-    {
-        return $this->belongsTo('App\Models\Submission\Submission', 'submission_id');
+    public function submission() {
+        return $this->belongsTo(Submission::class, 'submission_id');
     }
 
     /**
      * Get the character being attached to the submission.
      */
-    public function character()
-    {
-        return $this->belongsTo('App\Models\Character\Character', 'character_id');
+    public function character() {
+        return $this->belongsTo(Character::class, 'character_id');
     }
 
     /**********************************************************************************************
@@ -51,22 +58,11 @@ class SubmissionCharacter extends Model
     **********************************************************************************************/
 
     /**
-     * Get the data attribute as an associative array.
-     *
-     * @return array
-     */
-    public function getDataAttribute()
-    {
-        return json_decode($this->attributes['data'], true);
-    }
-
-    /**
      * Get the rewards for the character.
      *
      * @return array
      */
-    public function getRewardsAttribute()
-    {
+    public function getRewardsAttribute() {
         $assets = parseAssetData($this->data);
         $rewards = [];
         foreach ($assets as $type => $a) {

@@ -2,32 +2,30 @@
 
 namespace App\Http\Controllers\Comments;
 
-use App\Models\Comment;
+use App\Facades\Notifications;
+use App\Facades\Settings;
+use App\Models\Comment\Comment;
 use App\Models\Gallery\GallerySubmission;
 use App\Models\News;
 use App\Models\Report\Report;
 use App\Models\Sales\Sales;
 use App\Models\SitePage;
+use App\Models\Trade\TradeListing;
 use App\Models\User\User;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Validator;
-use Notifications;
-use Settings;
 use Spatie\Honeypot\ProtectAgainstSpam;
 
-class CommentController extends Controller implements CommentControllerInterface
-{
-    public function __construct()
-    {
+class CommentController extends Controller {
+    public function __construct() {
         $this->middleware('web');
 
-        if (Config::get('comments.guest_commenting') == true) {
+        if (config('comments.guest_commenting') == true) {
             $this->middleware('auth')->except('store');
             $this->middleware(ProtectAgainstSpam::class)->only('store');
         } else {
@@ -37,12 +35,19 @@ class CommentController extends Controller implements CommentControllerInterface
 
     /**
      * Creates a new comment for given model.
+     *
+     * @param mixed $model
+     * @param mixed $id
      */
-    public function store(Request $request)
-    {
+    public function store(Request $request, $model, $id) {
+        $model = urldecode(base64_decode($model));
+
+        if (!count(config('lorekeeper.allowed_comment_models')) || !in_array($model, config('lorekeeper.allowed_comment_models'))) {
+            abort(404);
+        }
 
         // If guest commenting is turned off, authorize this action.
-        if (Config::get('comments.guest_commenting') == false) {
+        if (config('comments.guest_commenting') == false) {
             Gate::authorize('create-comment', Comment::class);
         }
 
@@ -56,14 +61,17 @@ class CommentController extends Controller implements CommentControllerInterface
 
         // Merge guest rules, if any, with normal validation rules.
         Validator::make($request->all(), array_merge($guest_rules ?? [], [
-            'commentable_type' => 'required|string',
-            'commentable_id'   => 'required|string|min:1',
             'message'          => 'required|string',
         ]))->validate();
 
-        $model = $request->commentable_type::findOrFail($request->commentable_id);
+        $base = $model::findOrFail($id);
+        if (isset($base->is_visible) && !$base->is_visible) {
+            flash('Invalid Model')->error();
 
-        $commentClass = Config::get('comments.model');
+            return redirect()->back();
+        }
+
+        $commentClass = config('comments.model');
         $comment = new $commentClass;
 
         if (!Auth::check()) {
@@ -73,20 +81,22 @@ class CommentController extends Controller implements CommentControllerInterface
             $comment->commenter()->associate(Auth::user());
         }
 
-        $comment->commentable()->associate($model);
-        $comment->comment = $request->message;
-        $comment->approved = !Config::get('comments.approval_required');
+        $comment->commentable()->associate($base);
+
+        $comment->comment = config('lorekeeper.settings.wysiwyg_comments') ? parse($request->message) : $request->message;
+        $comment->approved = !config('comments.approval_required');
+
         $comment->type = isset($request['type']) && $request['type'] ? $request['type'] : 'User-User';
         $comment->save();
 
         $recipient = null;
         $post = null;
         $model_type = $comment->commentable_type;
-        //getting user who commented
+        // getting user who commented
         $sender = User::find($comment->commenter_id);
         $type = $comment->type;
 
-        switch ($model_type) {
+        switch ($model) {
             case 'App\Models\User\UserProfile':
                 $recipient = User::find($comment->commentable_id);
                 $post = 'your profile';
@@ -121,6 +131,12 @@ class CommentController extends Controller implements CommentControllerInterface
                 $post = 'your site page';
                 $link = $page->url.'/#comment-'.$comment->getKey();
                 break;
+            case 'App\Models\Trade\TradeListing':
+                $listing = TradeListing::find($comment->commentable_id);
+                $recipient = $listing->user;
+                $post = 'your trade listing';
+                $link = $listing->url.'/#comment-'.$comment->getKey();
+                break;
             case 'App\Models\Gallery\GallerySubmission':
                 $submission = GallerySubmission::find($comment->commentable_id);
                 if ($type == 'Staff-Staff') {
@@ -130,6 +146,9 @@ class CommentController extends Controller implements CommentControllerInterface
                 }
                 $post = (($type != 'User-User') ? 'your gallery submission\'s staff comments' : 'your gallery submission');
                 $link = (($type != 'User-User') ? $submission->queueUrl.'/#comment-'.$comment->getKey() : $submission->url.'/#comment-'.$comment->getKey());
+                break;
+            default:
+                throw new \Exception('Comment type not supported.');
                 break;
         }
 
@@ -148,16 +167,26 @@ class CommentController extends Controller implements CommentControllerInterface
     /**
      * Updates the message of the comment.
      */
-    public function update(Request $request, Comment $comment)
-    {
+    public function update(Request $request, Comment $comment) {
         Gate::authorize('edit-comment', $comment);
 
         Validator::make($request->all(), [
             'message' => 'required|string',
         ])->validate();
 
+        // add history
+        $comment->edits()->create([
+            'user_id'    => Auth::user()->id,
+            'comment_id' => $comment->id,
+            'data'       => [
+                'action'      => 'edit',
+                'old_comment' => config('lorekeeper.settings.wysiwyg_comments') ? parse($comment->comment) : $comment->comment,
+                'new_comment' => config('lorekeeper.settings.wysiwyg_comments') ? parse($request->message) : $request->message,
+            ],
+        ]);
+
         $comment->update([
-            'comment' => $request->message,
+            'comment' => config('lorekeeper.settings.wysiwyg_comments') ? parse($request->message) : $request->message,
         ]);
 
         return Redirect::to(URL::previous().'#comment-'.$comment->getKey());
@@ -166,11 +195,10 @@ class CommentController extends Controller implements CommentControllerInterface
     /**
      * Deletes a comment.
      */
-    public function destroy(Comment $comment)
-    {
+    public function destroy(Comment $comment) {
         Gate::authorize('delete-comment', $comment);
 
-        if (Config::get('comments.soft_deletes') == true) {
+        if (config('comments.soft_deletes') == true) {
             $comment->delete();
         } else {
             $comment->forceDelete();
@@ -182,22 +210,21 @@ class CommentController extends Controller implements CommentControllerInterface
     /**
      * Creates a reply "comment" to a comment.
      */
-    public function reply(Request $request, Comment $comment)
-    {
+    public function reply(Request $request, Comment $comment) {
         Gate::authorize('reply-to-comment', $comment);
 
         Validator::make($request->all(), [
             'message' => 'required|string',
         ])->validate();
 
-        $commentClass = Config::get('comments.model');
+        $commentClass = config('comments.model');
         $reply = new $commentClass;
         $reply->commenter()->associate(Auth::user());
         $reply->commentable()->associate($comment->commentable);
         $reply->parent()->associate($comment);
-        $reply->comment = $request->message;
+        $reply->comment = config('lorekeeper.settings.wysiwyg_comments') ? parse($request->message) : $request->message;
         $reply->type = $comment->type;
-        $reply->approved = !Config::get('comments.approval_required');
+        $reply->approved = !config('comments.approval_required');
         $reply->save();
 
         // url = url('comments/32')
@@ -208,9 +235,9 @@ class CommentController extends Controller implements CommentControllerInterface
         // if($sender == $recipient)
         if ($recipient != $sender) {
             Notifications::create('COMMENT_REPLY', $recipient, [
-            'sender_url'  => $sender->url,
-            'sender'      => $sender->name,
-            'comment_url' => $comment->id,
+                'sender_url'  => $sender->url,
+                'sender'      => $sender->name,
+                'comment_url' => $comment->id,
             ]);
         }
 
@@ -222,8 +249,7 @@ class CommentController extends Controller implements CommentControllerInterface
      *
      * @param mixed $id
      */
-    public function feature($id)
-    {
+    public function feature($id) {
         $comment = Comment::find($id);
         if ($comment->is_featured == 0) {
             $comment->update(['is_featured' => 1]);
@@ -240,8 +266,7 @@ class CommentController extends Controller implements CommentControllerInterface
      * @param mixed $id
      * @param mixed $action
      */
-    public function like(Request $request, $id, $action = 1)
-    {
+    public function like(Request $request, $id, $action = 1) {
         $user = Auth::user();
         if (!$user) {
             return Redirect::back();
@@ -273,10 +298,52 @@ class CommentController extends Controller implements CommentControllerInterface
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function getLikedComments(Request $request)
-    {
+    public function getLikedComments(Request $request) {
         return view('home.liked_comments', [
             'user' => Auth::user(),
+        ]);
+    }
+
+    /**
+     * Sorts comments based on the user's preference.
+     *
+     * @param mixed $model
+     * @param mixed $id
+     */
+    public function getSortedComments(Request $request, $model, $id) {
+        $sort = $request->input('sort');
+        $perPage = $request->input('perPage');
+
+        $approved = $request->input('approved');
+        $type = $request->input('type');
+
+        $model = urldecode(base64_decode($model));
+        if (!count(config('lorekeeper.allowed_comment_models')) || !in_array($model, config('lorekeeper.allowed_comment_models'))) {
+            abort(404);
+        }
+        $model = $model::findOrFail($id);
+
+        if (isset($approved) && $approved) {
+            if (isset($type)) {
+                $comments = $model->approvedComments->where('type', $type);
+            } else {
+                $comments = $model->approvedComments->where('type', 'User-User');
+            }
+        } else {
+            if (isset($type)) {
+                $comments = $model->commentz->where('type', $type);
+            } else {
+                $comments = $model->commentz->where('type', 'User-User');
+            }
+        }
+
+        return view('comments._comments', [
+            'comments'       => $comments,
+            'sort'           => $sort,
+            'perPage'        => $perPage,
+            'allow_dislikes' => $request->input('allow_dislikes'),
+            'url'            => $request->input('url'),
+            'page'           => $request->input('page'),
         ]);
     }
 }

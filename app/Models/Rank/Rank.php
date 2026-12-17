@@ -3,11 +3,9 @@
 namespace App\Models\Rank;
 
 use App\Models\Model;
-use Config;
 use Illuminate\Support\Arr;
 
-class Rank extends Model
-{
+class Rank extends Model {
     /**
      * The attributes that are mass assignable.
      *
@@ -15,6 +13,7 @@ class Rank extends Model
      */
     protected $fillable = [
         'name', 'description', 'parsed_description', 'sort', 'color', 'icon',
+        'is_admin', 'is_secondary_admin',
     ];
 
     /**
@@ -23,6 +22,16 @@ class Rank extends Model
      * @var string
      */
     protected $table = 'ranks';
+
+    /**
+     * The relationships that should always be loaded.
+     *
+     * @var array
+     */
+    protected $with = [
+        'powers',
+    ];
+
     /**
      * Validation rules for ranks.
      *
@@ -44,9 +53,8 @@ class Rank extends Model
     /**
      * Get the powers attached to this rank.
      */
-    public function powers()
-    {
-        return $this->hasMany('App\Models\Rank\RankPower');
+    public function powers() {
+        return $this->hasMany(RankPower::class);
     }
 
     /**********************************************************************************************
@@ -60,8 +68,7 @@ class Rank extends Model
      *
      * @return string
      */
-    public function getDisplayNameAttribute()
-    {
+    public function getDisplayNameAttribute() {
         if ($this->color) {
             return '<strong style="color: #'.$this->color.'">'.$this->name.'</strong>';
         }
@@ -74,13 +81,8 @@ class Rank extends Model
      *
      * @return bool
      */
-    public function getIsAdminAttribute()
-    {
-        if ($this->id == self::orderBy('sort', 'DESC')->first()->id) {
-            return true;
-        }
-
-        return false;
+    public function getIsAdminAttribute() {
+        return $this->attributes['is_admin'] || $this->attributes['is_secondary_admin'];
     }
 
     /**********************************************************************************************
@@ -92,17 +94,25 @@ class Rank extends Model
     /**
      * Checks if the current rank is high enough to edit a given rank.
      *
-     * @param \App\Models\Rank\Rank $rank
+     * @param Rank $rank
      *
      * @return int
      */
-    public function canEditRank($rank)
-    {
+    public function canEditRank($rank) {
         if (is_numeric($rank)) {
             $rank = self::find($rank);
         }
         if ($this->hasPower('edit_ranks')) {
             if ($this->isAdmin) {
+                // editing a false admin rank
+                if ($rank->powers()->where('power', 'admin')->exists()) {
+                    if ($this->attributes['is_admin']) {
+                        return 3; // must remove admin power to edit more granularly
+                    } else {
+                        return 4; // false admin rank, cannot edit
+                    }
+                }
+
                 if ($rank->id != $this->id) {
                     return 1;
                 } // can edit everything
@@ -120,17 +130,16 @@ class Rank extends Model
     /**
      * Checks if the rank has a given power.
      *
-     * @param \App\Models\Rank\RankPower $power
+     * @param RankPower $power
      *
      * @return bool
      */
-    public function hasPower($power)
-    {
+    public function hasPower($power) {
         if ($this->isAdmin) {
             return true;
         }
 
-        return $this->powers()->where('power', $power)->exists();
+        return $this->powers->where('power', $power)->count();
     }
 
     /**
@@ -138,13 +147,12 @@ class Rank extends Model
      *
      * @return array
      */
-    public function getPowers()
-    {
+    public function getPowers() {
         if ($this->isAdmin) {
-            return Config::get('lorekeeper.powers');
+            return config('lorekeeper.powers');
         }
         $powers = $this->powers->pluck('power')->toArray();
 
-        return Arr::only(Config::get('lorekeeper.powers'), $powers);
+        return Arr::only(config('lorekeeper.powers'), $powers);
     }
 }

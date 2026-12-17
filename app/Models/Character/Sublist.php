@@ -3,9 +3,9 @@
 namespace App\Models\Character;
 
 use App\Models\Model;
+use App\Models\Species\Species;
 
-class Sublist extends Model
-{
+class Sublist extends Model {
     /**
      * The attributes that are mass assignable.
      *
@@ -50,17 +50,15 @@ class Sublist extends Model
     /**
      * Get all character categories associated with the sub list.
      */
-    public function categories()
-    {
-        return $this->hasMany('App\Models\Character\CharacterCategory', 'masterlist_sub_id');
+    public function categories() {
+        return $this->hasMany(CharacterCategory::class, 'masterlist_sub_id');
     }
 
     /**
      * Get all character categories associated with the sub list.
      */
-    public function species()
-    {
-        return $this->hasMany('App\Models\Species\Species', 'masterlist_sub_id');
+    public function species() {
+        return $this->hasMany(Species::class, 'masterlist_sub_id');
     }
 
     /**********************************************************************************************
@@ -74,8 +72,7 @@ class Sublist extends Model
      *
      * @return string
      */
-    public function getUrlAttribute()
-    {
+    public function getUrlAttribute() {
         return url('sublist/'.$this->key);
     }
 }

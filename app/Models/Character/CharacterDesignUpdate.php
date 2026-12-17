@@ -3,13 +3,14 @@
 namespace App\Models\Character;
 
 use App\Models\Currency\Currency;
-use App\Models\Feature\FeatureCategory;
 use App\Models\Model;
-use DB;
+use App\Models\Rarity;
+use App\Models\Species\Species;
+use App\Models\Species\Subtype;
+use App\Models\User\User;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-class CharacterDesignUpdate extends Model
-{
+class CharacterDesignUpdate extends Model {
     use SoftDeletes;
 
     /**
@@ -21,10 +22,10 @@ class CharacterDesignUpdate extends Model
         'character_id', 'status', 'user_id', 'staff_id',
         'comments', 'staff_comments', 'data', 'extension',
         'use_cropper', 'x0', 'x1', 'y0', 'y1',
-        'hash', 'species_id', 'subtype_id', 'rarity_id',
+        'hash', 'species_id', 'subtype_ids', 'rarity_id',
         'has_comments', 'has_image', 'has_addons', 'has_features',
         'submitted_at', 'update_type', 'fullsize_hash',
-        'approval_votes', 'rejection_votes',
+        'vote_data',
     ];
 
     /**
@@ -35,6 +36,18 @@ class CharacterDesignUpdate extends Model
     protected $table = 'design_updates';
 
     /**
+     * The attributes that should be cast to native types.
+     *
+     * @var array
+     */
+    protected $casts = [
+        'submitted_at' => 'datetime',
+        'subtype_ids'  => 'array',
+        'data'         => 'array',
+        'vote_data'    => 'array',
+    ];
+
+    /**
      * Whether the model contains timestamps to be saved and updated.
      *
      * @var string
@@ -42,20 +55,13 @@ class CharacterDesignUpdate extends Model
     public $timestamps = true;
 
     /**
-     * Dates on the model to convert to Carbon instances.
-     *
-     * @var array
-     */
-    public $dates = ['submitted_at'];
-
-    /**
      * Validation rules for uploaded images.
      *
      * @var array
      */
     public static $imageRules = [
-        'image'          => 'nullable|mimes:jpeg,gif,png',
-        'thumbnail'      => 'nullable|mimes:jpeg,gif,png',
+        'image'          => 'nullable|mimes:jpeg,jpg,gif,png,webp|max:2048',
+        'thumbnail'      => 'nullable|mimes:jpeg,jpg,gif,png,webp|max:2048',
         'artist_url.*'   => 'nullable|url',
         'designer_url.*' => 'nullable|url',
     ];
@@ -69,85 +75,70 @@ class CharacterDesignUpdate extends Model
     /**
      * Get the character associated with the design update.
      */
-    public function character()
-    {
-        return $this->belongsTo('App\Models\Character\Character', 'character_id');
+    public function character() {
+        return $this->belongsTo(Character::class, 'character_id');
     }
 
     /**
      * Get the user who created the design update.
      */
-    public function user()
-    {
-        return $this->belongsTo('App\Models\User\User', 'user_id');
+    public function user() {
+        return $this->belongsTo(User::class, 'user_id');
     }
 
     /**
      * Get the staff who processed the design update.
      */
-    public function staff()
-    {
-        return $this->belongsTo('App\Models\User\User', 'staff_id');
+    public function staff() {
+        return $this->belongsTo(User::class, 'staff_id');
     }
 
     /**
      * Get the species of the design update.
      */
-    public function species()
-    {
-        return $this->belongsTo('App\Models\Species\Species', 'species_id');
-    }
-
-    /**
-     * Get the subtype of the design update.
-     */
-    public function subtype()
-    {
-        return $this->belongsTo('App\Models\Species\Subtype', 'subtype_id');
+    public function species() {
+        return $this->belongsTo(Species::class, 'species_id');
     }
 
     /**
      * Get the rarity of the design update.
      */
-    public function rarity()
-    {
-        return $this->belongsTo('App\Models\Rarity', 'rarity_id');
+    public function rarity() {
+        return $this->belongsTo(Rarity::class, 'rarity_id');
     }
 
     /**
      * Get the features (traits) attached to the design update, ordered by display order.
      */
-    public function features()
-    {
-        $ids = FeatureCategory::orderBy('sort', 'DESC')->pluck('id')->toArray();
+    public function features() {
+        $query = $this
+            ->hasMany(CharacterFeature::class, 'character_image_id')->where('character_features.character_type', 'Update')
+            ->join('features', 'features.id', '=', 'character_features.feature_id')
+            ->leftJoin('feature_categories', 'feature_categories.id', '=', 'features.feature_category_id')
+            ->select(['character_features.*', 'features.*', 'character_features.id AS character_feature_id', 'feature_categories.sort']);
 
-        $query = $this->hasMany('App\Models\Character\CharacterFeature', 'character_image_id')->where('character_features.character_type', 'Update')->join('features', 'features.id', '=', 'character_features.feature_id')->select(['character_features.*', 'features.*', 'character_features.id AS character_feature_id']);
-
-        return count($ids) ? $query->orderByRaw(DB::raw('FIELD(features.feature_category_id, '.implode(',', $ids).')')) : $query;
+        return $query->orderByDesc('sort');
     }
 
     /**
      * Get the features (traits) attached to the design update with no extra sorting.
      */
-    public function rawFeatures()
-    {
-        return $this->hasMany('App\Models\Character\CharacterFeature', 'character_image_id')->where('character_features.character_type', 'Update');
+    public function rawFeatures() {
+        return $this->hasMany(CharacterFeature::class, 'character_image_id')->where('character_features.character_type', 'Update');
     }
 
     /**
      * Get the designers attached to the design update.
      */
-    public function designers()
-    {
-        return $this->hasMany('App\Models\Character\CharacterImageCreator', 'character_image_id')->where('type', 'Designer')->where('character_type', 'Update');
+    public function designers() {
+        return $this->hasMany(CharacterImageCreator::class, 'character_image_id')->where('type', 'Designer')->where('character_type', 'Update');
     }
 
     /**
      * Get the artists attached to the design update.
      */
-    public function artists()
-    {
-        return $this->hasMany('App\Models\Character\CharacterImageCreator', 'character_image_id')->where('type', 'Artist')->where('character_type', 'Update');
+    public function artists() {
+        return $this->hasMany(CharacterImageCreator::class, 'character_image_id')->where('type', 'Artist')->where('character_type', 'Update');
     }
 
     /**********************************************************************************************
@@ -163,8 +154,7 @@ class CharacterDesignUpdate extends Model
      *
      * @return \Illuminate\Database\Eloquent\Builder
      */
-    public function scopeActive($query)
-    {
+    public function scopeActive($query) {
         return $query->where('status', '!=', 'Approved')->where('status', '!=', 'Rejected');
     }
 
@@ -175,8 +165,7 @@ class CharacterDesignUpdate extends Model
      *
      * @return \Illuminate\Database\Eloquent\Builder
      */
-    public function scopeMyos($query)
-    {
+    public function scopeMyos($query) {
         $query->select('design_updates.*')->where('update_type', 'MYO');
     }
 
@@ -187,9 +176,20 @@ class CharacterDesignUpdate extends Model
      *
      * @return \Illuminate\Database\Eloquent\Builder
      */
-    public function scopeCharacters($query)
-    {
+    public function scopeCharacters($query) {
         $query->select('design_updates.*')->where('update_type', 'Character');
+    }
+
+    /**
+     * Scope a query to sort updates by newest first.
+     *
+     * @param \Illuminate\Database\Eloquent\Builder $query
+     * @param mixed                                 $reverse
+     *
+     * @return \Illuminate\Database\Eloquent\Builder
+     */
+    public function scopeSortNewest($query, $reverse = false) {
+        return $query->orderBy('id', $reverse ? 'ASC' : 'DESC');
     }
 
     /**********************************************************************************************
@@ -199,22 +199,11 @@ class CharacterDesignUpdate extends Model
     **********************************************************************************************/
 
     /**
-     * Get the data attribute as an associative array.
-     *
-     * @return array
-     */
-    public function getDataAttribute()
-    {
-        return json_decode($this->attributes['data'], true);
-    }
-
-    /**
      * Get the items (UserItem IDs) attached to this update request.
      *
      * @return array
      */
-    public function getInventoryAttribute()
-    {
+    public function getInventoryAttribute() {
         // This is for showing the addons page
         // just need to retrieve a list of stack IDs to tell which ones to check
 
@@ -226,8 +215,7 @@ class CharacterDesignUpdate extends Model
      *
      * @return array
      */
-    public function getUserBankAttribute()
-    {
+    public function getUserBankAttribute() {
         return $this->data && isset($this->data['user']['currencies']) ? $this->data['user']['currencies'] : [];
     }
 
@@ -236,8 +224,7 @@ class CharacterDesignUpdate extends Model
      *
      * @return array
      */
-    public function getCharacterBankAttribute()
-    {
+    public function getCharacterBankAttribute() {
         return $this->data && isset($this->data['character']['currencies']) ? $this->data['character']['currencies'] : [];
     }
 
@@ -246,8 +233,7 @@ class CharacterDesignUpdate extends Model
      *
      * @return bool
      */
-    public function getIsCompleteAttribute()
-    {
+    public function getIsCompleteAttribute() {
         return $this->has_comments && $this->has_image && $this->has_addons && $this->has_features;
     }
 
@@ -256,8 +242,7 @@ class CharacterDesignUpdate extends Model
      *
      * @return string
      */
-    public function getImageDirectoryAttribute()
-    {
+    public function getImageDirectoryAttribute() {
         return 'images/character-updates/'.floor($this->id / 1000);
     }
 
@@ -266,8 +251,7 @@ class CharacterDesignUpdate extends Model
      *
      * @return string
      */
-    public function getImageFileNameAttribute()
-    {
+    public function getImageFileNameAttribute() {
         return $this->id.'_'.$this->hash.'.'.$this->extension;
     }
 
@@ -276,8 +260,7 @@ class CharacterDesignUpdate extends Model
      *
      * @return string
      */
-    public function getImagePathAttribute()
-    {
+    public function getImagePathAttribute() {
         return public_path($this->imageDirectory);
     }
 
@@ -286,8 +269,7 @@ class CharacterDesignUpdate extends Model
      *
      * @return string
      */
-    public function getImageUrlAttribute()
-    {
+    public function getImageUrlAttribute() {
         return asset($this->imageDirectory.'/'.$this->imageFileName);
     }
 
@@ -296,9 +278,14 @@ class CharacterDesignUpdate extends Model
      *
      * @return string
      */
-    public function getThumbnailFileNameAttribute()
-    {
-        return $this->id.'_'.$this->hash.'_th.'.$this->extension;
+    public function getThumbnailFileNameAttribute() {
+        if (config('lorekeeper.settings.masterlist_image_format') != null && config('lorekeeper.settings.masterlist_image_format') != $this->extension) {
+            $extension = config('lorekeeper.settings.masterlist_image_format');
+        } else {
+            $extension = $this->extension;
+        }
+
+        return $this->id.'_'.$this->hash.'_th.'.$extension;
     }
 
     /**
@@ -306,8 +293,7 @@ class CharacterDesignUpdate extends Model
      *
      * @return string
      */
-    public function getThumbnailPathAttribute()
-    {
+    public function getThumbnailPathAttribute() {
         return $this->imagePath;
     }
 
@@ -316,8 +302,7 @@ class CharacterDesignUpdate extends Model
      *
      * @return string
      */
-    public function getThumbnailUrlAttribute()
-    {
+    public function getThumbnailUrlAttribute() {
         return asset($this->imageDirectory.'/'.$this->thumbnailFileName);
     }
 
@@ -326,19 +311,8 @@ class CharacterDesignUpdate extends Model
      *
      * @return string
      */
-    public function getUrlAttribute()
-    {
+    public function getUrlAttribute() {
         return url('designs/'.$this->id);
-    }
-
-    /**
-     * Gets the voting data of the design update request.
-     *
-     * @return string
-     */
-    public function getVoteDataAttribute()
-    {
-        return collect(json_decode($this->attributes['vote_data'], true));
     }
 
     /**********************************************************************************************
@@ -354,8 +328,7 @@ class CharacterDesignUpdate extends Model
      *
      * @return array
      */
-    public function getBank($type)
-    {
+    public function getBank($type) {
         if ($type == 'user') {
             $currencies = $this->userBank;
         } else {
@@ -371,5 +344,65 @@ class CharacterDesignUpdate extends Model
         }
 
         return $result;
+    }
+
+    /**
+     * Get the subtypes of the design update.
+     */
+    public function subtypes() {
+        return $this->subtype_ids;
+    }
+
+    /**
+     * Get the subtypes of the design update.
+     */
+    public function displaySubtypes() {
+        $subtypes = $this->subtypes();
+        $result = [];
+        foreach ($subtypes as $subtype) {
+            $result[] = Subtype::find($subtype)->displayName;
+        }
+
+        return implode(', ', $result);
+    }
+
+    /**
+     * Gets the voting data of the gallery submission and performs preliminary processing.
+     *
+     * @param bool $withUsers
+     *
+     * @return array
+     */
+    public function getVoteData($withUsers = 0) {
+        $voteData['raw'] = $this->vote_data;
+
+        // Only query users if necessary, and condense to one query per submission
+        if ($withUsers) {
+            $users = User::whereIn('id', array_keys($voteData['raw']))->select('id', 'name', 'rank_id')->get();
+        } else {
+            $users = null;
+        }
+
+        $voteData['raw'] = collect($voteData['raw'])->mapWithKeys(function ($vote, $id) use ($users) {
+            return [$id => [
+                'vote' => $vote,
+                'user' => $users ? $users->where('id', $id)->first() : $id,
+            ]];
+        });
+
+        // Tally approve/reject sums for ease
+        $voteData['approve'] = $voteData['reject'] = 0;
+        foreach ($voteData['raw'] as $vote) {
+            switch ($vote['vote']) {
+                case 1:
+                    $voteData['reject'] += 1;
+                    break;
+                case 2:
+                    $voteData['approve'] += 1;
+                    break;
+            }
+        }
+
+        return $voteData;
     }
 }

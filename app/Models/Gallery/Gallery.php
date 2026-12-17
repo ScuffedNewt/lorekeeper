@@ -4,10 +4,8 @@ namespace App\Models\Gallery;
 
 use App\Models\Model;
 use Carbon\Carbon;
-use Settings;
 
-class Gallery extends Model
-{
+class Gallery extends Model {
     /**
      * The attributes that are mass assignable.
      *
@@ -25,12 +23,16 @@ class Gallery extends Model
      * @var string
      */
     protected $table = 'galleries';
+
     /**
-     * Dates on the model to convert to Carbon instances.
+     * The attributes that should be cast to native types.
      *
      * @var array
      */
-    public $dates = ['start_at', 'end_at'];
+    protected $casts = [
+        'start_at' => 'datetime',
+        'end_at'   => 'datetime',
+    ];
 
     /**
      * Validation rules for character creation.
@@ -61,25 +63,56 @@ class Gallery extends Model
     /**
      * Get the parent gallery.
      */
-    public function parent()
-    {
-        return $this->belongsTo('App\Models\Gallery\Gallery', 'parent_id');
+    public function parent() {
+        return $this->belongsTo(self::class, 'parent_id');
     }
 
     /**
      * Get the child galleries of this gallery.
      */
-    public function children()
-    {
-        return $this->hasMany('App\Models\Gallery\Gallery', 'parent_id')->sort();
+    public function children() {
+        return $this->hasMany(self::class, 'parent_id')->sort();
+    }
+
+    /**
+     * Get the sibling galleries of this gallery.
+     */
+    public function siblings() {
+        if ($this->parent) {
+            return $this->parent->hasMany(self::class, 'parent_id')->sort();
+        }
+
+        return null;
+    }
+
+    /**
+     * Get the avunculi galleries of this gallery.
+     */
+    public function avunculi() {
+        if ($this->parent && $this->parent->siblings()) {
+            return $this->parent->siblings()->sort();
+        }
+
+        return null;
     }
 
     /**
      * Get the submissions made to this gallery.
      */
-    public function submissions()
-    {
-        return $this->hasMany('App\Models\Gallery\GallerySubmission', 'gallery_id')->visible()->orderBy('created_at', 'DESC');
+    public function submissions() {
+        return $this->hasMany(GallerySubmission::class, 'gallery_id')->visible()->orderBy('created_at', 'DESC');
+    }
+
+    /**
+     * Get the submissions that belong specifically
+     * to children of this gallery.
+     * (This is a builder, not a relation. Just put
+     * up here to be next to the submissions relation.).
+     *
+     * @return \Illuminate\Database\Eloquent\Builder
+     */
+    public function childSubmissions() {
+        return GallerySubmission::whereIn('gallery_id', $this->children->pluck('id'))->visible()->orderBy('created_at', 'DESC');
     }
 
     /**********************************************************************************************
@@ -95,8 +128,7 @@ class Gallery extends Model
      *
      * @return \Illuminate\Database\Eloquent\Builder
      */
-    public function scopeSort($query)
-    {
+    public function scopeSort($query) {
         return $query->orderByRaw('ISNULL(sort), sort ASC')->orderBy('name', 'ASC');
     }
 
@@ -107,8 +139,7 @@ class Gallery extends Model
      *
      * @return \Illuminate\Database\Eloquent\Builder
      */
-    public function scopeActive($query)
-    {
+    public function scopeActive($query) {
         return $query
             ->where(function ($query) {
                 $query->whereNull('start_at')->orWhere('start_at', '<', Carbon::now())->orWhere(function ($query) {
@@ -128,8 +159,7 @@ class Gallery extends Model
      *
      * @return \Illuminate\Database\Eloquent\Builder
      */
-    public function scopeVisible($query)
-    {
+    public function scopeVisible($query) {
         return $query
             ->where(function ($query) {
                 $query->whereNull('start_at')->orWhere('start_at', '<', Carbon::now())->orWhere(function ($query) {
@@ -149,8 +179,7 @@ class Gallery extends Model
      *
      * @return string
      */
-    public function getDisplayNameAttribute()
-    {
+    public function getDisplayNameAttribute() {
         return '<a href="'.$this->url.'" class="display-prompt">'.$this->name.'</a>';
     }
 
@@ -159,21 +188,38 @@ class Gallery extends Model
      *
      * @return string
      */
-    public function getUrlAttribute()
-    {
+    public function getUrlAttribute() {
         return url('gallery/'.$this->id);
+    }
+
+    /**
+     * Gets the admin edit URL.
+     *
+     * @return string
+     */
+    public function getAdminUrlAttribute() {
+        return url('admin/data/galleries/edit/'.$this->id);
+    }
+
+    /**
+     * Gets the power required to edit this model.
+     *
+     * @return string
+     */
+    public function getAdminPowerAttribute() {
+        return 'edit_data';
     }
 
     /**
      * Gets whether or not the user can submit to the gallery.
      *
+     * @param bool       $submissionsOpen
      * @param mixed|null $user
      *
      * @return string
      */
-    public function canSubmit($user = null)
-    {
-        if (Settings::get('gallery_submissions_open')) {
+    public function canSubmit($submissionsOpen, $user = null) {
+        if ($submissionsOpen) {
             if ((isset($this->start_at) && $this->start_at->isFuture()) || (isset($this->end_at) && $this->end_at->isPast())) {
                 return false;
             } elseif ($user && $user->hasPower('manage_submissions')) {

@@ -3,10 +3,9 @@
 namespace App\Services;
 
 use App\Models\Invitation;
-use DB;
+use Illuminate\Support\Facades\DB;
 
-class InvitationService extends Service
-{
+class InvitationService extends Service {
     /*
     |--------------------------------------------------------------------------
     | Invitation Service
@@ -21,10 +20,9 @@ class InvitationService extends Service
      *
      * @param \App\Models\User\User $user
      *
-     * @return \App\Models\Invitation|bool
+     * @return bool|Invitation
      */
-    public function generateInvitation($user)
-    {
+    public function generateInvitation($user) {
         DB::beginTransaction();
 
         try {
@@ -47,10 +45,9 @@ class InvitationService extends Service
      * @param \App\Models\User\User $user
      * @param mixed                 $invitation
      *
-     * @return \App\Models\Invitation|bool
+     * @return bool|Invitation
      */
-    public function useInvitation($invitation, $user)
-    {
+    public function useInvitation($invitation, $user) {
         DB::beginTransaction();
 
         try {
@@ -73,12 +70,11 @@ class InvitationService extends Service
     /**
      * Deletes an unused invitation code.
      *
-     * @param \App\Models\Invitation $invitation
+     * @param Invitation $invitation
      *
      * @return bool
      */
-    public function deleteInvitation($invitation)
-    {
+    public function deleteInvitation($invitation) {
         DB::beginTransaction();
 
         try {
@@ -101,8 +97,7 @@ class InvitationService extends Service
      *
      * @return string
      */
-    private function generateCode()
-    {
+    private function generateCode() {
         return randomString(10);
     }
 }

@@ -2,10 +2,12 @@
 
 namespace App\Services;
 
+use App\Facades\Notifications;
 use App\Models\Character\Character;
 use App\Models\Character\CharacterDesignUpdate;
 use App\Models\Character\CharacterFeature;
 use App\Models\Character\CharacterImage;
+use App\Models\Character\CharacterImageSubtype;
 use App\Models\Currency\Currency;
 use App\Models\Feature\Feature;
 use App\Models\Rarity;
@@ -14,15 +16,12 @@ use App\Models\Species\Subtype;
 use App\Models\User\User;
 use App\Models\User\UserItem;
 use Carbon\Carbon;
-use Config;
-use DB;
-use File;
 use Illuminate\Support\Arr;
-use Image;
-use Notifications;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Intervention\Image\Facades\Image;
 
-class DesignUpdateManager extends Service
-{
+class DesignUpdateManager extends Service {
     /*
     |--------------------------------------------------------------------------
     | Design Update Manager
@@ -35,13 +34,12 @@ class DesignUpdateManager extends Service
     /**
      * Creates a character design update request (or a MYO design approval request).
      *
-     * @param \App\Models\Character\Character $character
-     * @param \App\Models\User\User           $user
+     * @param Character $character
+     * @param User      $user
      *
-     * @return \App\Models\Character\CharacterDesignUpdate|bool
+     * @return bool|CharacterDesignUpdate
      */
-    public function createDesignUpdateRequest($character, $user)
-    {
+    public function createDesignUpdateRequest($character, $user) {
         DB::beginTransaction();
 
         try {
@@ -64,9 +62,9 @@ class DesignUpdateManager extends Service
                 'update_type'   => $character->is_myo_slot ? 'MYO' : 'Character',
 
                 // Set some data based on the character's existing stats
-                'rarity_id'  => $character->image->rarity_id,
-                'species_id' => $character->image->species_id,
-                'subtype_id' => $character->image->subtype_id,
+                'rarity_id'     => $character->image->rarity_id,
+                'species_id'    => $character->image->species_id,
+                'subtype_ids'   => $character->image->subtypes()->pluck('subtype_id'),
             ];
 
             $request = CharacterDesignUpdate::create($data);
@@ -97,13 +95,12 @@ class DesignUpdateManager extends Service
     /**
      * Saves the comment section of a character design update request.
      *
-     * @param array                                       $data
-     * @param \App\Models\Character\CharacterDesignUpdate $request
+     * @param array                 $data
+     * @param CharacterDesignUpdate $request
      *
      * @return bool
      */
-    public function saveRequestComment($data, $request)
-    {
+    public function saveRequestComment($data, $request) {
         DB::beginTransaction();
 
         try {
@@ -123,14 +120,13 @@ class DesignUpdateManager extends Service
     /**
      * Saves the image upload section of a character design update request.
      *
-     * @param array                                       $data
-     * @param \App\Models\Character\CharacterDesignUpdate $request
-     * @param bool                                        $isAdmin
+     * @param array                 $data
+     * @param CharacterDesignUpdate $request
+     * @param bool                  $isAdmin
      *
      * @return bool
      */
-    public function saveRequestImage($data, $request, $isAdmin = false)
-    {
+    public function saveRequestImage($data, $request, $isAdmin = false) {
         DB::beginTransaction();
 
         try {
@@ -162,7 +158,17 @@ class DesignUpdateManager extends Service
                     $imageData['use_cropper'] = isset($data['use_cropper']);
                 }
                 if (!$isAdmin && isset($data['image'])) {
-                    $imageData['extension'] = (Config::get('lorekeeper.settings.masterlist_image_format') ? Config::get('lorekeeper.settings.masterlist_image_format') : ($data['extension'] ?? $data['image']->getClientOriginalExtension()));
+                    if (config('lorekeeper.settings.store_masterlist_fullsizes')) {
+                        if (config('lorekeeper.settings.masterlist_fullsizes_format') != null) {
+                            $imageData['extension'] = config('lorekeeper.settings.masterlist_fullsizes_format');
+                        } else {
+                            $imageData['extension'] = $data['image']->getClientOriginalExtension();
+                        }
+                    } elseif (config('lorekeeper.settings.masterlist_image_format') != null) {
+                        $imageData['extension'] = config('lorekeeper.settings.masterlist_image_format');
+                    } else {
+                        $imageData['extension'] = $data['image']->getClientOriginalExtension();
+                    }
                     $imageData['has_image'] = true;
                 }
                 $request->update($imageData);
@@ -218,9 +224,9 @@ class DesignUpdateManager extends Service
                 $this->handleImage($data['image'], $request->imageDirectory, $request->imageFileName, null, isset($data['default_image']));
             }
 
-            // Save thumbnail
-            if (!$isAdmin || ($isAdmin && isset($data['modify_thumbnail']))) {
-                if (isset($data['use_cropper'])) {
+            // Save thumbnail, if we have an image set
+            if ((!$isAdmin) || ($isAdmin && isset($data['modify_thumbnail']))) {
+                if (isset($data['use_cropper']) && (isset($data['image']) || ($isAdmin && isset($data['modify_thumbnail'])))) {
                     (new CharacterManager)->cropThumbnail(Arr::only($data, ['x0', 'x1', 'y0', 'y1']), $request);
                 } elseif (isset($data['thumbnail'])) {
                     $this->handleImage($data['thumbnail'], $request->imageDirectory, $request->thumbnailFileName);
@@ -238,20 +244,19 @@ class DesignUpdateManager extends Service
     /**
      * Saves the addons section of a character design update request.
      *
-     * @param array                                       $data
-     * @param \App\Models\Character\CharacterDesignUpdate $request
+     * @param array                 $data
+     * @param CharacterDesignUpdate $request
      *
      * @return bool
      */
-    public function saveRequestAddons($data, $request)
-    {
+    public function saveRequestAddons($data, $request) {
         DB::beginTransaction();
 
         try {
             $requestData = $request->data;
             // First return any item stacks associated with this request
             if (isset($requestData['user']) && isset($requestData['user']['user_items'])) {
-                foreach ($requestData['user']['user_items'] as $userItemId=>$quantity) {
+                foreach ($requestData['user']['user_items'] as $userItemId=> $quantity) {
                     $userItemRow = UserItem::find($userItemId);
                     if (!$userItemRow) {
                         throw new \Exception('Cannot return an invalid item. ('.$userItemId.')');
@@ -268,12 +273,12 @@ class DesignUpdateManager extends Service
             // This is stored in the data attribute
             $currencyManager = new CurrencyManager;
             if (isset($requestData['user']) && isset($requestData['user']['currencies'])) {
-                foreach ($requestData['user']['currencies'] as $currencyId=>$quantity) {
+                foreach ($requestData['user']['currencies'] as $currencyId=> $quantity) {
                     $currencyManager->creditCurrency(null, $request->user, null, null, $currencyId, $quantity);
                 }
             }
             if (isset($requestData['character']) && isset($requestData['character']['currencies'])) {
-                foreach ($requestData['character']['currencies'] as $currencyId=>$quantity) {
+                foreach ($requestData['character']['currencies'] as $currencyId=> $quantity) {
                     $currencyManager->creditCurrency(null, $request->character, null, null, $currencyId, $quantity);
                 }
             }
@@ -302,7 +307,7 @@ class DesignUpdateManager extends Service
 
             // Attach currencies.
             if (isset($data['currency_id'])) {
-                foreach ($data['currency_id'] as $holderKey=>$currencyIds) {
+                foreach ($data['currency_id'] as $holderKey=> $currencyIds) {
                     $holder = explode('-', $holderKey);
                     $holderType = $holder[0];
                     $holderId = $holder[1];
@@ -315,7 +320,7 @@ class DesignUpdateManager extends Service
                         throw new \Exception('Error attaching currencies to this request. (2)');
                     }
 
-                    foreach ($currencyIds as $key=>$currencyId) {
+                    foreach ($currencyIds as $key=> $currencyId) {
                         $currency = Currency::find($currencyId);
                         if (!$currency) {
                             throw new \Exception('Invalid currency selected.');
@@ -334,10 +339,10 @@ class DesignUpdateManager extends Service
             }
 
             $request->has_addons = 1;
-            $request->data = json_encode([
+            $request->data = [
                 'user'      => Arr::only(getDataReadyAssets($userAssets), ['user_items', 'currencies']),
                 'character' => Arr::only(getDataReadyAssets($characterAssets), ['currencies']),
-            ]);
+            ];
             $request->save();
 
             return $this->commitReturn(true);
@@ -351,13 +356,12 @@ class DesignUpdateManager extends Service
     /**
      * Saves the character features (traits) section of a character design update request.
      *
-     * @param array                                       $data
-     * @param \App\Models\Character\CharacterDesignUpdate $request
+     * @param array                 $data
+     * @param CharacterDesignUpdate $request
      *
      * @return bool
      */
-    public function saveRequestFeatures($data, $request)
-    {
+    public function saveRequestFeatures($data, $request) {
         DB::beginTransaction();
 
         try {
@@ -370,19 +374,32 @@ class DesignUpdateManager extends Service
 
             $rarity = ($request->character->is_myo_slot && $request->character->image->rarity_id) ? $request->character->image->rarity : Rarity::find($data['rarity_id']);
             $species = ($request->character->is_myo_slot && $request->character->image->species_id) ? $request->character->image->species : Species::find($data['species_id']);
-            if (isset($data['subtype_id']) && $data['subtype_id']) {
-                $subtype = ($request->character->is_myo_slot && $request->character->image->subtype_id) ? $request->character->image->subtype : Subtype::find($data['subtype_id']);
+
+            if (($request->character->is_myo_slot && count($request->character->image->subtypes))) {
+                $subtypes = $request->character->image->subtypes()->pluck('subtype_id')->toArray();
             } else {
-                $subtype = null;
+                if (isset($data['subtype_ids']) && $data['subtype_ids']) {
+                    if (count($data['subtype_ids']) > config('lorekeeper.extensions.multiple_subtype_limit')) {
+                        throw new \Exception('Too many subtypes selected.');
+                    }
+                    $subtypes = $data['subtype_ids'];
+                    foreach ($data['subtype_ids'] as $subtypeId) {
+                        $subtype = Subtype::find($subtypeId);
+                        if (!$subtype) {
+                            throw new \Exception('Invalid subtype selected.');
+                        }
+                        if ($subtype && $subtype->species_id != $species->id) {
+                            throw new \Exception('Subtype does not match the species.');
+                        }
+                    }
+                }
             }
+
             if (!$rarity) {
                 throw new \Exception('Invalid rarity selected.');
             }
             if (!$species) {
                 throw new \Exception('Invalid species selected.');
-            }
-            if ($subtype && $subtype->species_id != $species->id) {
-                throw new \Exception('Subtype does not match the species.');
             }
 
             // Clear old features
@@ -400,7 +417,7 @@ class DesignUpdateManager extends Service
 
                 // Skip the feature if the rarity is too high.
                 // Comment out this check if rarities should have more berth for traits choice.
-                //if($features[$featureId]->rarity->sort > $rarity->sort) continue;
+                // if($features[$featureId]->rarity->sort > $rarity->sort) continue;
 
                 // Skip the feature if it's not the correct species.
                 if ($features[$featureId]->species_id && $features[$featureId]->species_id != $species->id) {
@@ -413,7 +430,7 @@ class DesignUpdateManager extends Service
             // Update other stats
             $request->species_id = $species->id;
             $request->rarity_id = $rarity->id;
-            $request->subtype_id = $subtype ? $subtype->id : null;
+            $request->subtype_ids = $subtypes ?? null;
             $request->has_features = 1;
             $request->save();
 
@@ -428,12 +445,11 @@ class DesignUpdateManager extends Service
     /**
      * Submit a character design update request to the approval queue.
      *
-     * @param \App\Models\Character\CharacterDesignUpdate $request
+     * @param CharacterDesignUpdate $request
      *
      * @return bool
      */
-    public function submitRequest($request)
-    {
+    public function submitRequest($request) {
         DB::beginTransaction();
 
         try {
@@ -466,14 +482,13 @@ class DesignUpdateManager extends Service
     /**
      * Approves a character design update request and processes it.
      *
-     * @param array                                       $data
-     * @param \App\Models\Character\CharacterDesignUpdate $request
-     * @param \App\Models\User\User                       $user
+     * @param array                 $data
+     * @param CharacterDesignUpdate $request
+     * @param User                  $user
      *
      * @return bool
      */
-    public function approveRequest($data, $request, $user)
-    {
+    public function approveRequest($data, $request, $user) {
         DB::beginTransaction();
 
         try {
@@ -501,7 +516,7 @@ class DesignUpdateManager extends Service
             $inventoryManager = new InventoryManager;
             if (isset($requestData['user']) && isset($requestData['user']['user_items'])) {
                 $stacks = $requestData['user']['user_items'];
-                foreach ($requestData['user']['user_items'] as $userItemId=>$quantity) {
+                foreach ($requestData['user']['user_items'] as $userItemId=> $quantity) {
                     $userItemRow = UserItem::find($userItemId);
                     if (!$userItemRow) {
                         throw new \Exception('Cannot return an invalid item. ('.$userItemId.')');
@@ -514,7 +529,7 @@ class DesignUpdateManager extends Service
                 }
 
                 $staff = $user;
-                foreach ($stacks as $stackId=>$quantity) {
+                foreach ($stacks as $stackId=> $quantity) {
                     $stack = UserItem::find($stackId);
                     $user = User::find($request->user_id);
                     if (!$inventoryManager->debitStack($user, $request->character->is_myo_slot ? 'MYO Design Approved' : 'Character Design Updated', ['data' => 'Item used in '.($request->character->is_myo_slot ? 'MYO design approval' : 'Character design update').' (<a href="'.$request->url.'">#'.$request->id.'</a>)'], $stack, $quantity)) {
@@ -525,7 +540,7 @@ class DesignUpdateManager extends Service
             }
             $currencyManager = new CurrencyManager;
             if (isset($requestData['user']['currencies']) && $requestData['user']['currencies']) {
-                foreach ($requestData['user']['currencies'] as $currencyId=>$quantity) {
+                foreach ($requestData['user']['currencies'] as $currencyId=> $quantity) {
                     $currency = Currency::find($currencyId);
                     if (!$currencyManager->createLog(
                         $request->user_id,
@@ -542,7 +557,7 @@ class DesignUpdateManager extends Service
                 }
             }
             if (isset($requestData['character']['currencies']) && $requestData['character']['currencies']) {
-                foreach ($requestData['character']['currencies'] as $currencyId=>$quantity) {
+                foreach ($requestData['character']['currencies'] as $currencyId=> $quantity) {
                     $currency = Currency::find($currencyId);
                     if (!$currencyManager->createLog(
                         $request->character_id,
@@ -559,25 +574,40 @@ class DesignUpdateManager extends Service
                 }
             }
 
-            $extension = Config::get('lorekeeper.settings.masterlist_image_format') != null ? Config::get('lorekeeper.settings.masterlist_image_format') : $request->extension;
-
             // Create a new image with the request data
             $image = CharacterImage::create([
-                'character_id'  => $request->character_id,
-                'is_visible'    => 1,
-                'hash'          => $request->hash,
-                'fullsize_hash' => $request->fullsize_hash ? $request->fullsize_hash : randomString(15),
-                'extension'     => $extension,
-                'use_cropper'   => $request->use_cropper,
-                'x0'            => $request->x0,
-                'x1'            => $request->x1,
-                'y0'            => $request->y0,
-                'y1'            => $request->y1,
-                'species_id'    => $request->species_id,
-                'subtype_id'    => ($request->character->is_myo_slot && isset($request->character->image->subtype_id)) ? $request->character->image->subtype_id : $request->subtype_id,
-                'rarity_id'     => $request->rarity_id,
-                'sort'          => 0,
+                'character_id'       => $request->character_id,
+                'is_visible'         => 1,
+                'hash'               => $request->hash,
+                'fullsize_hash'      => $request->fullsize_hash ? $request->fullsize_hash : randomString(15),
+                'extension'          => config('lorekeeper.settings.masterlist_image_format') != null ? config('lorekeeper.settings.masterlist_image_format') : $request->extension,
+                'fullsize_extension' => config('lorekeeper.settings.masterlist_fullsizes_format') != null ? config('lorekeeper.settings.masterlist_fullsizes_format') : $request->extension,
+                'use_cropper'        => $request->use_cropper,
+                'x0'                 => $request->x0,
+                'x1'                 => $request->x1,
+                'y0'                 => $request->y0,
+                'y1'                 => $request->y1,
+                'species_id'         => $request->species_id,
+                'rarity_id'          => $request->rarity_id,
+                'sort'               => 0,
             ]);
+
+            // do subtype stuff
+            if ($request->character->is_myo_slot && count($request->character->image->subtypes)) {
+                foreach ($request->character->image->subtypes as $subtype) {
+                    CharacterImageSubtype::create([
+                        'character_image_id' => $image->id,
+                        'subtype_id'         => $subtype->subtype_id,
+                    ]);
+                }
+            } elseif ($request->subtype_ids) {
+                foreach ($request->subtypes() as $subtypeId) {
+                    CharacterImageSubtype::create([
+                        'character_image_id' => $image->id,
+                        'subtype_id'         => $subtypeId,
+                    ]);
+                }
+            }
 
             // Shift the image credits over to the new image
             $request->designers()->update(['character_type' => 'Character', 'character_image_id' => $image->id]);
@@ -637,12 +667,12 @@ class DesignUpdateManager extends Service
             }
 
             // Note old image to delete it
-            if (Config::get('lorekeeper.extensions.remove_myo_image') && $request->character->is_myo_slot && $data['remove_myo_image'] == 2) {
+            if (config('lorekeeper.extensions.remove_myo_image') && $request->character->is_myo_slot && $data['remove_myo_image'] == 2) {
                 $oldImage = $request->character->image;
             }
 
             // Hide the MYO placeholder image if desired
-            if (Config::get('lorekeeper.extensions.remove_myo_image') && $request->character->is_myo_slot && $data['remove_myo_image'] == 1) {
+            if (config('lorekeeper.extensions.remove_myo_image') && $request->character->is_myo_slot && $data['remove_myo_image'] == 1) {
                 $request->character->image->is_visible = 0;
                 $request->character->image->save();
             }
@@ -667,7 +697,7 @@ class DesignUpdateManager extends Service
             // If this is for a MYO, set user's FTO status and the MYO status of the slot
             // and clear the character's name
             if ($request->character->is_myo_slot) {
-                if (Config::get('lorekeeper.settings.clear_myo_slot_name_on_approval')) {
+                if (config('lorekeeper.settings.clear_myo_slot_name_on_approval')) {
                     $request->character->name = null;
                 }
                 $request->character->is_myo_slot = 0;
@@ -675,7 +705,7 @@ class DesignUpdateManager extends Service
                 $request->user->settings->save();
 
                 // Delete the MYO placeholder image if desired
-                if (Config::get('lorekeeper.extensions.remove_myo_image') && $data['remove_myo_image'] == 2) {
+                if (config('lorekeeper.extensions.remove_myo_image') && $data['remove_myo_image'] == 2) {
                     $characterManager = new CharacterManager;
                     if (!$characterManager->deleteImage($oldImage, $user, true)) {
                         foreach ($characterManager->errors()->getMessages()['error'] as $error) {
@@ -715,16 +745,15 @@ class DesignUpdateManager extends Service
      * Rejection can be a soft rejection (reopens the request so the user can edit it and resubmit)
      * or a hard rejection (takes the request out of the queue completely).
      *
-     * @param array                                       $data
-     * @param \App\Models\Character\CharacterDesignUpdate $request
-     * @param \App\Models\User\User                       $user
-     * @param bool                                        $forceReject
-     * @param mixed                                       $notification
+     * @param array                 $data
+     * @param CharacterDesignUpdate $request
+     * @param User                  $user
+     * @param bool                  $forceReject
+     * @param mixed                 $notification
      *
      * @return bool
      */
-    public function rejectRequest($data, $request, $user, $forceReject = false, $notification = true)
-    {
+    public function rejectRequest($data, $request, $user, $forceReject = false, $notification = true) {
         DB::beginTransaction();
 
         try {
@@ -743,7 +772,7 @@ class DesignUpdateManager extends Service
             $requestData = $request->data;
             // Return all added items/currency
             if (isset($requestData['user']) && isset($requestData['user']['user_items'])) {
-                foreach ($requestData['user']['user_items'] as $userItemId=>$quantity) {
+                foreach ($requestData['user']['user_items'] as $userItemId=> $quantity) {
                     $userItemRow = UserItem::find($userItemId);
                     if (!$userItemRow) {
                         throw new \Exception('Cannot return an invalid item. ('.$userItemId.')');
@@ -758,7 +787,7 @@ class DesignUpdateManager extends Service
 
             $currencyManager = new CurrencyManager;
             if (isset($requestData['user']['currencies']) && $requestData['user']['currencies']) {
-                foreach ($requestData['user']['currencies'] as $currencyId=>$quantity) {
+                foreach ($requestData['user']['currencies'] as $currencyId=> $quantity) {
                     $currency = Currency::find($currencyId);
                     if (!$currency) {
                         throw new \Exception('Cannot return an invalid currency. ('.$currencyId.')');
@@ -769,7 +798,7 @@ class DesignUpdateManager extends Service
                 }
             }
             if (isset($requestData['character']['currencies']) && $requestData['character']['currencies']) {
-                foreach ($requestData['character']['currencies'] as $currencyId=>$quantity) {
+                foreach ($requestData['character']['currencies'] as $currencyId=> $quantity) {
                     $currency = Currency::find($currencyId);
                     if (!$currency) {
                         throw new \Exception('Cannot return an invalid currency. ('.$currencyId.')');
@@ -806,14 +835,14 @@ class DesignUpdateManager extends Service
     /**
      * Cancels a character design update request.
      *
-     * @param array                                       $data
-     * @param \App\Models\Character\CharacterDesignUpdate $request
-     * @param \App\Models\User\User                       $user
+     * @param array                 $data
+     * @param CharacterDesignUpdate $request
+     * @param User                  $user
+     * @param bool                  $self
      *
      * @return bool
      */
-    public function cancelRequest($data, $request, $user)
-    {
+    public function cancelRequest($data, $request, $user, $self = 0) {
         DB::beginTransaction();
 
         try {
@@ -830,21 +859,30 @@ class DesignUpdateManager extends Service
             // to add a comment to it. Status is returned to Draft status.
             // Use when rejecting a request that just requires minor modifications to approve.
 
-            // Set staff comment and status
-            $request->staff_id = $user->id;
-            $request->staff_comments = $data['staff_comments'] ?? null;
-            $request->status = 'Draft';
-            if (!isset($data['preserve_queue'])) {
+            if (!$self) {
+                // Set staff comment if this is not a self-cancel
+                $request->staff_id = $user->id;
+                $request->staff_comments = $data['staff_comments'] ?? null;
+                if (!isset($data['preserve_queue'])) {
+                    $request->submitted_at = null;
+                }
+            } else {
                 $request->submitted_at = null;
             }
+
+            // Set status
+            $request->status = 'Draft';
             $request->save();
 
-            // Notify the user
-            Notifications::create('DESIGN_CANCELED', $request->user, [
-                'design_url'    => $request->url,
-                'character_url' => $request->character->url,
-                'name'          => $request->character->fullName,
-            ]);
+            if (!$self) {
+                // Notify the user if it is not being canceled by the user themself.
+                // Note that an admin canceling their own will also not result in a notification
+                Notifications::create('DESIGN_CANCELED', $request->user, [
+                    'design_url'    => $request->url,
+                    'character_url' => $request->character->url,
+                    'name'          => $request->character->fullName,
+                ]);
+            }
 
             return $this->commitReturn(true);
         } catch (\Exception $e) {
@@ -857,12 +895,11 @@ class DesignUpdateManager extends Service
     /**
      * Deletes a character design update request.
      *
-     * @param \App\Models\Character\CharacterDesignUpdate $request
+     * @param CharacterDesignUpdate $request
      *
      * @return bool
      */
-    public function deleteRequest($request)
-    {
+    public function deleteRequest($request) {
         DB::beginTransaction();
 
         try {
@@ -878,7 +915,7 @@ class DesignUpdateManager extends Service
             $requestData = $request->data;
             // Return all added items/currency
             if (isset($requestData['user']) && isset($requestData['user']['user_items'])) {
-                foreach ($requestData['user']['user_items'] as $userItemId=>$quantity) {
+                foreach ($requestData['user']['user_items'] as $userItemId=> $quantity) {
                     $userItemRow = UserItem::find($userItemId);
                     if (!$userItemRow) {
                         throw new \Exception('Cannot return an invalid item. ('.$userItemId.')');
@@ -893,7 +930,7 @@ class DesignUpdateManager extends Service
 
             $currencyManager = new CurrencyManager;
             if (isset($requestData['user']['currencies']) && $requestData['user']['currencies']) {
-                foreach ($requestData['user']['currencies'] as $currencyId=>$quantity) {
+                foreach ($requestData['user']['currencies'] as $currencyId=> $quantity) {
                     $currency = Currency::find($currencyId);
                     if (!$currency) {
                         throw new \Exception('Cannot return an invalid currency. ('.$currencyId.')');
@@ -904,7 +941,7 @@ class DesignUpdateManager extends Service
                 }
             }
             if (isset($requestData['character']['currencies']) && $requestData['character']['currencies']) {
-                foreach ($requestData['character']['currencies'] as $currencyId=>$quantity) {
+                foreach ($requestData['character']['currencies'] as $currencyId=> $quantity) {
                     $currency = Currency::find($currencyId);
                     if (!$currency) {
                         throw new \Exception('Cannot return an invalid currency. ('.$currencyId.')');
@@ -916,6 +953,9 @@ class DesignUpdateManager extends Service
             }
 
             // Delete the request
+            $request->rawFeatures()->delete();
+            $request->designers()->delete();
+            $request->artists()->delete();
             $request->delete();
 
             return $this->commitReturn(true);
@@ -927,23 +967,22 @@ class DesignUpdateManager extends Service
     }
 
     /**
-     * Votes on a a character design update request.
+     * Votes on a character design update request.
      *
-     * @param string                                      $action
-     * @param \App\Models\Character\CharacterDesignUpdate $request
-     * @param \App\Models\User\User                       $user
+     * @param string                $action
+     * @param CharacterDesignUpdate $request
+     * @param User                  $user
      *
      * @return bool
      */
-    public function voteRequest($action, $request, $user)
-    {
+    public function voteRequest($action, $request, $user) {
         DB::beginTransaction();
 
         try {
             if ($request->status != 'Pending') {
                 throw new \Exception('This request cannot be processed.');
             }
-            if (!Config::get('lorekeeper.extensions.design_update_voting')) {
+            if (!config('lorekeeper.extensions.design_update_voting')) {
                 throw new \Exception('This extension is not currently enabled.');
             }
 
@@ -959,10 +998,10 @@ class DesignUpdateManager extends Service
                     break;
             }
 
-            $voteData = (isset($request->vote_data) ? collect(json_decode($request->vote_data, true)) : collect([]));
+            $voteData = (isset($request->vote_data) ? collect($request->vote_data, true) : collect([]));
             $voteData->get($user->id) ? $voteData->pull($user->id) : null;
             $voteData->put($user->id, $vote);
-            $request->vote_data = $voteData->toJson();
+            $request->vote_data = $voteData;
 
             $request->save();
 

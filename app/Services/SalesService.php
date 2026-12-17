@@ -6,11 +6,10 @@ use App\Models\Character\Character;
 use App\Models\Sales\Sales;
 use App\Models\Sales\SalesCharacter;
 use App\Models\User\User;
-use DB;
+use Illuminate\Support\Facades\DB;
 use Validator;
 
-class SalesService extends Service
-{
+class SalesService extends Service {
     /*
     |--------------------------------------------------------------------------
     | Sales Service
@@ -23,13 +22,12 @@ class SalesService extends Service
     /**
      * Creates a Sales post.
      *
-     * @param array                 $data
-     * @param \App\Models\User\User $user
+     * @param array $data
+     * @param User  $user
      *
-     * @return \App\Models\Sales\Sales|bool
+     * @return bool|Sales
      */
-    public function createSales($data, $user)
-    {
+    public function createSales($data, $user) {
         DB::beginTransaction();
 
         try {
@@ -42,12 +40,36 @@ class SalesService extends Service
                 $data['is_open'] = 0;
             }
 
+            $image = null;
+            if (isset($data['image']) && $data['image']) {
+                $data['has_image'] = 1;
+                $data['image_extension'] = $data['image']->getClientOriginalExtension();
+                $data['hash'] = randomString(10);
+                $image = $data['image'];
+                unset($data['image']);
+            } else {
+                $data['has_image'] = 0;
+            }
+
             $sales = Sales::create($data);
+
+            if (isset($data['remove_image'])) {
+                if ($sales && $sales->has_image && $data['remove_image']) {
+                    $data['has_image'] = 0;
+                    $image = null;
+                    $this->deleteImage($sales->imagePath, $sales->imageFileName);
+                }
+                unset($data['remove_image']);
+            }
+
+            if ($image) {
+                $this->handleImage($image, $sales->imagePath, $sales->imageFileName);
+            }
 
             // The character identification comes in both the slug field and as character IDs
             // First, check if the characters are accessible to begin with.
             if (isset($data['slug'])) {
-                $characters = Character::myo(0)->visible()->whereIn('slug', $data['slug'])->get();
+                $characters = Character::myo(0)->whereIn('slug', $data['slug'])->get();
                 if (count($characters) != count($data['slug'])) {
                     throw new \Exception('One or more of the selected characters do not exist.');
                 }
@@ -75,14 +97,13 @@ class SalesService extends Service
     /**
      * Updates a Sales post.
      *
-     * @param array                 $data
-     * @param \App\Models\User\User $user
-     * @param mixed                 $sales
+     * @param array $data
+     * @param User  $user
+     * @param mixed $sales
      *
-     * @return \App\Models\Sales\Sales|bool
+     * @return bool|Sales
      */
-    public function updateSales($sales, $data, $user)
-    {
+    public function updateSales($sales, $data, $user) {
         DB::beginTransaction();
 
         try {
@@ -95,6 +116,20 @@ class SalesService extends Service
                 $data['is_open'] = 0;
             }
 
+            $oldImageFileName = null;
+            if ($sales->has_image) {
+                $oldImageFileName = $sales->imageFileName;
+            }
+
+            $image = null;
+            if (isset($data['image']) && $data['image']) {
+                $data['has_image'] = 1;
+                $data['image_extension'] = $data['image']->getClientOriginalExtension();
+                $data['hash'] = randomString(10);
+                $image = $data['image'];
+                unset($data['image']);
+            }
+
             if (isset($data['bump']) && $data['is_visible'] == 1 && $data['bump'] == 1) {
                 $this->alertUsers();
             }
@@ -102,7 +137,7 @@ class SalesService extends Service
             // The character identification comes in both the slug field and as character IDs
             // First, check if the characters are accessible to begin with.
             if (isset($data['slug'])) {
-                $characters = Character::myo(0)->visible()->whereIn('slug', $data['slug'])->get();
+                $characters = Character::myo(0)->whereIn('slug', $data['slug'])->get();
                 if (count($characters) != count($data['slug'])) {
                     throw new \Exception('One or more of the selected characters do not exist.');
                 }
@@ -117,6 +152,19 @@ class SalesService extends Service
             }
 
             $sales->update($data);
+
+            if (isset($data['remove_image'])) {
+                if ($sales && $sales->has_image && $data['remove_image']) {
+                    $data['has_image'] = 0;
+                    $image = null;
+                    $this->deleteImage($sales->imagePath, $sales->imageFileName);
+                }
+                unset($data['remove_image']);
+            }
+
+            if ($image) {
+                $this->handleImage($image, $sales->imagePath, $sales->imageFileName, $oldImageFileName);
+            }
 
             return $this->commitReturn($sales);
         } catch (\Exception $e) {
@@ -133,11 +181,11 @@ class SalesService extends Service
      *
      * @return bool
      */
-    public function deleteSales($sales)
-    {
+    public function deleteSales($sales) {
         DB::beginTransaction();
 
         try {
+            $this->deleteImage($sales->imagePath, $sales->imageFileName);
             $sales->delete();
 
             return $this->commitReturn(true);
@@ -154,8 +202,7 @@ class SalesService extends Service
      *
      * @return bool
      */
-    public function updateQueue()
-    {
+    public function updateQueue() {
         $count = Sales::shouldBeVisible()->count();
         if ($count) {
             DB::beginTransaction();
@@ -181,10 +228,9 @@ class SalesService extends Service
      *
      * @return bool
      */
-    private function processCharacters($sales, $data)
-    {
-        foreach ($data['slug'] as $key=>$slug) {
-            $character = Character::myo(0)->visible()->where('slug', $slug)->first();
+    private function processCharacters($sales, $data) {
+        foreach ($data['slug'] as $key=> $slug) {
+            $character = Character::myo(0)->where('slug', $slug)->first();
 
             // Assemble data
             $charData[$key] = [];
@@ -210,6 +256,9 @@ class SalesService extends Service
                     if (isset($data['end_point'][$key])) {
                         $charData[$key]['end_point'] = $data['end_point'][$key];
                     }
+                    if (isset($data['minimum'][$key])) {
+                        $charData[$key]['minimum'] = $data['minimum'][$key];
+                    }
                     break;
                 case 'xta':
                     if (isset($data['autobuy'][$key])) {
@@ -217,6 +266,9 @@ class SalesService extends Service
                     }
                     if (isset($data['end_point'][$key])) {
                         $charData[$key]['end_point'] = $data['end_point'][$key];
+                    }
+                    if (isset($data['minimum'][$key])) {
+                        $charData[$key]['minimum'] = $data['minimum'][$key];
                     }
                     break;
                 case 'flaffle':
@@ -238,9 +290,10 @@ class SalesService extends Service
             // Record data/attach the character to the sales post
             SalesCharacter::create([
                 'character_id' => $character->id,
+                'image_id'     => $data['image_id'][$key] ?? $character->image->id,
                 'sales_id'     => $sales->id,
                 'type'         => $charData[$key]['type'],
-                'data'         => json_encode($charData[$key]),
+                'data'         => $charData[$key],
                 'description'  => $data['description'][$key] ?? null,
                 'link'         => $data['link'][$key] ?? null,
                 'is_open'      => $data['character_is_open'][$character->slug] ?? ($data['new_entry'][$key] ? 1 : 0),
@@ -254,8 +307,7 @@ class SalesService extends Service
      *
      * @return bool
      */
-    private function alertUsers()
-    {
+    private function alertUsers() {
         User::query()->update(['is_sales_unread' => 1]);
 
         return true;
