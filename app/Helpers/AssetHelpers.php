@@ -84,7 +84,7 @@ function getAssetKeys($isCharacter = false) {
             ...(config('lorekeeper.claymores_and_companions.visibility_settings.character_classes') ? ['class'] : []),
             ...(config('lorekeeper.claymores_and_companions.visibility_settings.character_stats') ? ['points'] : []),
             ...(config('lorekeeper.claymores_and_companions.visibility_settings.character_levels') ? ['experience', 'character_levels', 'character_specific_levels'] : []),
-            ...(config('lorekeeper.claymores_and_companions.visibility_settings.character_skills') ? ['character_skills'] : []),
+            ...(config('lorekeeper.claymores_and_companions.visibility_settings.character_skills') ? ['skills'] : []),
         ];
     }
 }
@@ -211,7 +211,7 @@ function getAssetModelString($type, $namespaced = true) {
             }
             break;
 
-        case 'elements':
+        case 'elements': case 'element':
             if ($namespaced) {
                 return '\App\Models\Element\Element';
             } else {
@@ -227,7 +227,7 @@ function getAssetModelString($type, $namespaced = true) {
             }
             break;
 
-        case 'point': case 'points':
+        case 'stat': case 'point': case 'points':
             if ($namespaced) {
                 return '\App\Models\Stat\Stat';
             } else {

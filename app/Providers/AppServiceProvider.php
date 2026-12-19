@@ -68,6 +68,13 @@ class AppServiceProvider extends ServiceProvider {
         // Finally, combine it all into a final morph map of alias => model string
         $morphMap = array_merge($morphMap, array_combine(array_map(fn ($model) => class_basename($model), $modelStrings), $modelStrings));
 
+        // Claymores stores Points and Class instead of the model names Stat and CharacterClass.
+        foreach (['points', 'class'] as $key) {
+            if (isset($morphMap[$key])) {
+                $morphMap[getAssetModelString($key, false)] = $morphMap[$key];
+            }
+        }
+
         Relation::morphMap($morphMap);
     }
 
