@@ -27,6 +27,8 @@ class Kernel extends ConsoleKernel {
             ->everyMinute();
         $schedule->command('reset-stamina')
             ->daily();
+        $schedule->command('roll-raffle')
+            ->everyMinute();
         $schedule->exec('rm public/images/avatars/*.tmp')
             ->daily();
         $schedule->command('update-extension-tracker')

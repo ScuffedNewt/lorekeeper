@@ -39,6 +39,7 @@ Route::group(['prefix' => 'account', 'namespace' => 'Users'], function () {
     Route::post('dob', 'AccountController@postBirthday');
     Route::post('warning', 'AccountController@postWarningVisibility');
     Route::post('comments', 'AccountController@postProfileComments');
+    Route::post('admin-notifs', 'AccountController@postAdminNotificationSettings');
     Route::post('stack-auto-select', 'AccountController@postStackAutoSelect');
 
     Route::get('two-factor/confirm', 'AccountController@getConfirmTwoFactor');
@@ -333,3 +334,6 @@ Route::group(['prefix' => 'limits'], function () {
 Route::group(['prefix' => 'rewards'], function () {
     Route::post('/types', 'RewardController@postRewardTypes');
 });
+
+// RAFFLE SELF ENTRY - NEWT
+Route::post('raffles/enter/{id}', 'RaffleController@postSelfEnter');
